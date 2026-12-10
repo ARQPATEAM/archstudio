@@ -1462,7 +1462,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 });
                 return { segs, cortos: fuera, circulos };
             },
-            palabras(cortos, hoja) {
+            palabras(cortos, hoja, lineas) {
                 const n = cortos.length, padre = cortos.map((_, i) => i);
                 const raiz = i => padre[i] === i ? i : (padre[i] = raiz(padre[i]));
                 for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
@@ -1487,15 +1487,24 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     try {
                         const base = g.map(c => c.t.puntos.map(p => [p.x, p.y]));
                         const media = rr => rr.chars.length ? rr.chars.reduce((a, c) => a + (c.d || 0), 0) / rr.chars.length * (/^\d+(,\d+)?(x\d+(,\d+)?)?$/.test(rr.texto) ? 1 : 1.6) : 1e9;
+                        // David escribe las cotas paralelas a su pared: en las paredes verticales, de abajo arriba
+                        const cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2;
+                        let pared = null, dmin = Math.max(55, 1.6 * Math.max(bb.w, bb.h));
+                        (lineas || []).forEach(l => {
+                            const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y, L2 = dx * dx + dy * dy || 1;
+                            const t = Math.max(0, Math.min(1, ((cx - l.a.x) * dx + (cy - l.a.y) * dy) / L2));
+                            const d = Math.hypot(cx - l.a.x - t * dx, cy - l.a.y - t * dy);
+                            if (d < dmin) { dmin = d; pared = Math.abs(dy) > 2 * Math.abs(dx) ? 'v' : Math.abs(dx) > 2 * Math.abs(dy) ? 'h' : null; }
+                        });
+                        const arriba = base.map(t => t.map(([x, y]) => [-y, x]));   // deshace el giro de un texto escrito hacia arriba
+                        // se lee de las dos maneras; la que encaja con la pared lleva ventaja
                         r = LETRAS.leer(base);
-                        if (bb.h > 1.5 * bb.w && g.length > 1) {   // vertical: prueba girada a un lado y al otro
-                            [base.map(t => t.map(([x, y]) => [-y, x])), base.map(t => t.map(([x, y]) => [y, -x]))].forEach(rot => {
-                                const r2 = LETRAS.leer(rot); if (media(r2) < media(r)) { r2.girado = true; r = r2; }
-                            });
-                        }
+                        const r2 = LETRAS.leer(arriba);
+                        const ventaja = pared === 'v' ? 0.6 : pared === 'h' ? 1.6 : (bb.h > 1.5 * bb.w && g.length > 1 ? 0.8 : 1.1);
+                        if (media(r2) * ventaja < media(r)) { r2.girado = true; r = r2; }
                     } catch (e) { console.warn(e); }
                     const corregido = lect[key];
-                    return { key, col: g[0].col, bb, x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2, leido: r.texto, texto: corregido != null ? corregido : r.texto, corregido: corregido != null, chars: r.chars, trazos: g.map(c => c.t) };
+                    return { key, col: g[0].col, bb, x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2, leido: r.texto, texto: corregido != null ? corregido : r.texto, corregido: corregido != null, girado: !!r.girado, chars: r.chars, trazos: g.map(c => c.t) };
                 }).filter(w => w.bb.w + w.bb.h > 6);
             },
 
@@ -1708,7 +1717,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (L > 26 || L > 1.35 * ch + 3) return false;
                     return limpios.some(q => pts.some(p => { const r = this.proy(p, q.a, q.b); return r.d < 4 && r.t > -0.02 && r.t < 1.02; }));
                 };
-                const pal = this.palabras(cortos.filter(c => c.col === 'verde' || !rayita(c)), hoja);
+                const pal = this.palabras(cortos.filter(c => c.col === 'verde' || !rayita(c)), hoja, limpios);
                 const viejos = (hoja.trazos || []).filter(t => t.auto);
                 const id = () => 'a' + Math.random().toString(36).slice(2, 9);
                 const muros = tramos.map(s => ({ id: id(), tipo: 'muro', auto: true, clase: this.CLASE[s.col] || 'interior', x1: s.a.x, y1: s.a.y, x2: s.b.x, y2: s.b.y, longitud: null, padre: s.padre }));
@@ -1767,7 +1776,9 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         const r = this.proy(w, { x: m.x1, y: m.y1 }, { x: m.x2, y: m.y2 });
                         const lim = Math.max(38, 2.2 * w.bb.h);
                         if (r.t > -0.08 && r.t < 1.08 && r.d < lim) {
-                            const pen = r.d + (w.col === 'azul' && m.clase === 'interior' ? -4 : 0) + Math.abs(r.t - 0.5) * 12;
+                            // la cota va paralela a su pared: vertical (girada) en paredes verticales, horizontal en las horizontales
+                            const mv = Math.abs(m.y2 - m.y1) > Math.abs(m.x2 - m.x1);
+                            const pen = r.d + (w.col === 'azul' && m.clase === 'interior' ? -4 : 0) + Math.abs(r.t - 0.5) * 12 + (mv !== w.girado ? 30 : 0);
                             if (!best || pen < best.pen) best = { m, r, pen };
                         }
                     });
@@ -3700,7 +3711,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     this._pinza = { d0: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: { ...v }, activa: false };
                 };
                 const moverPinza = () => {
-                    const P = this._pinza; if (!P || dedos.size < 2) return;
+                    const P = this._pinza; if (!P || P.fin || dedos.size < 2) return;
                     const [a, b] = [...dedos.values()];
                     const d = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
                     // Umbral: la palma apoyada (casi quieta) no mueve el plano
@@ -3709,25 +3720,26 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const wx = (P.m0.x - P.v0.ox) / P.v0.s, wy = (P.m0.y - P.v0.oy) / P.v0.s;
                     this.fijarVista({ s, ox: m.x - wx * s, oy: m.y - wy * s });
                 };
-                canvas.addEventListener('pointerdown', (e) => {
-                    if (esLapiz(e)) return;
+                // los gestos se leen con los eventos táctiles (en el iPad son más fiables que los de puntero)
+                const dedosDe = (e) => [...(e.touches || [])].filter(t => t.touchType !== 'stylus');
+                const leerDedos = (e) => { const r = canvas.getBoundingClientRect(); dedos.clear(); dedosDe(e).slice(0, 2).forEach(t => dedos.set(t.identifier, { x: t.clientX - r.left, y: t.clientY - r.top })); };
+                canvas.addEventListener('touchstart', (e) => {
                     if (this.dibujando) return;                       // mientras dibujas con el Pencil, la mano no mueve nada
-                    if (this._pencilDetectado && (e.width > 45 || e.height > 45)) return;   // palma
-                    dedos.set(e.pointerId, posPantalla(e));
-                    if (dedos.size === 2) { this._toque = null; iniciarPinza(); }
-                }, true);
-                canvas.addEventListener('pointermove', (e) => {
-                    if (!dedos.has(e.pointerId)) return;
-                    dedos.set(e.pointerId, posPantalla(e));
+                    leerDedos(e);
+                    if (dedos.size >= 2) { this._toque = null; iniciarPinza(); }
+                }, { passive: false });
+                canvas.addEventListener('touchmove', (e) => {
+                    if (this.dibujando || !this._pinza || this._pinza.fin) return;
+                    leerDedos(e);
                     if (dedos.size >= 2) moverPinza();
-                });
-                const soltarDedo = (e) => {
-                    if (!dedos.has(e.pointerId)) return;
-                    dedos.delete(e.pointerId);
-                    if (this._pinza) { if (this._pinza.activa) this._toque = null; if (dedos.size < 2) this._pinza = this._pinza.activa || dedos.size ? { ...this._pinza, fin: Date.now() } : null; }
+                }, { passive: false });
+                const finToque = (e) => {
+                    leerDedos(e);
+                    if (this._pinza && dedos.size < 2) { if (this._pinza.activa) this._toque = null; this._pinza = { ...this._pinza, fin: Date.now() }; }
                 };
-                canvas.addEventListener('pointerup', soltarDedo, true);
-                canvas.addEventListener('pointercancel', soltarDedo, true);
+                canvas.addEventListener('touchend', finToque);
+                canvas.addEventListener('touchcancel', finToque);
+                ['gesturestart', 'gesturechange'].forEach(ev => canvas.addEventListener(ev, e => e.preventDefault(), { passive: false }));
                 // Solo dibuja el Apple Pencil (y el ratón en el ordenador). El dedo y la palma nunca pintan: el dedo sirve para tocar y corregir.
                 const esLapiz = (e) => e.pointerType === 'pen' || e.pointerType === 'mouse';
                 const seleccionarEn = (pos, hoja) => {
@@ -3814,6 +3826,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (!hoja) return;
                     if (this._toque && e.pointerId === this._toque.id) {
                         const pos = getPos(e), t0 = this._toque; this._toque = null;
+                        if (this._pinza && (!this._pinza.fin || Date.now() - this._pinza.fin < 400)) return;   // era un gesto de zoom
                         if (Math.hypot(pos.x - t0.pos.x, pos.y - t0.pos.y) * this.vistaPlano().s > 14 || Date.now() - t0.t > 900) return;
                         const s = seleccionarEn(pos, hoja);
                         if (s && s.palabra) return this.corregirLectura(s.palabra.key);
@@ -3824,10 +3837,34 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (!this.dibujando || e.pointerId !== this._pointerActivo) return;
                     this.dibujando = false;
                     this._pointerActivo = null;
+                    if (this.herramienta !== 'goma') { const t = hoja.trazos[hoja.trazos.length - 1]; if (t && t.tipo === 'lapiz') this.enderezarTrazo(t); }
                     this.guardar();
                     this.redibujarCanvas();
                     this.programarInterpretacion();
                 });
+            }
+            // Si el trazo es una recta (o varias rectas con esquinas), lo deja recto; las curvas y los números no se tocan
+            enderezarTrazo(t) {
+                const P = t.puntos; if (!P || P.length < 3) return;
+                let L = 0; for (let i = 1; i < P.length; i++) L += Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y);
+                if (L < 45) return;
+                const simp = CROQUIS.dp(P, Math.max(3, Math.min(7, 0.025 * L)));
+                if (simp.length > 4) return;                       // curva o garabato
+                for (let i = 1; i < simp.length; i++) if (Math.hypot(simp[i].x - simp[i - 1].x, simp[i].y - simp[i - 1].y) < 30) return;
+                // las esquinas tienen que ser esquinas de verdad (un arco tiene giros suaves)
+                for (let i = 1; i < simp.length - 1; i++) {
+                    const a1 = Math.atan2(simp[i].y - simp[i - 1].y, simp[i].x - simp[i - 1].x), a2 = Math.atan2(simp[i + 1].y - simp[i].y, simp[i + 1].x - simp[i].x);
+                    let d = Math.abs(a2 - a1) % (2 * Math.PI); if (d > Math.PI) d = 2 * Math.PI - d;
+                    if (d < 50 * Math.PI / 180) return;
+                }
+                // ángulos casi rectos u horizontales/verticales: se ajustan
+                const out = simp.map(p => ({ x: p.x, y: p.y }));
+                for (let i = 1; i < out.length; i++) {
+                    const a = out[i - 1], b = out[i], ang = Math.atan2(b.y - a.y, b.x - a.x), paso = Math.PI / 4, sn = Math.round(ang / paso) * paso;
+                    const l0 = Math.hypot(b.x - a.x, b.y - a.y);
+                    if (Math.abs(ang - sn) < 0.1 && l0 * Math.sin(Math.abs(ang - sn)) < 7) { const l = Math.hypot(b.x - a.x, b.y - a.y); b.x = Math.round((a.x + Math.cos(sn) * l) * 10) / 10; b.y = Math.round((a.y + Math.sin(sn) * l) * 10) / 10; }
+                }
+                t.puntos = out; t.recto = true;
             }
             // Interpreta el dibujo un momento después de dejar de escribir
             programarInterpretacion(inmediata) {
@@ -4862,7 +4899,8 @@ Observaciones: ${v.amianto.obs}
 
             exportarBackup() {
                 const fecha = new Date().toISOString().slice(0, 10);
-                const blob = new Blob([JSON.stringify(this.visitas)], { type: 'application/json' });
+                let letras = null; try { letras = JSON.parse(localStorage.getItem('archstudio_letras_v1') || 'null'); } catch (e) { }
+                const blob = new Blob([JSON.stringify({ formato: 'archstudio-backup-2', visitas: this.visitas, letras })], { type: 'application/json' });
                 this.entregarArchivo(blob, `ArchStudio_Backup_${fecha}.json`);
             }
 
@@ -4872,7 +4910,9 @@ Observaciones: ${v.amianto.obs}
                 const r = new FileReader();
                 r.onload = (ev) => {
                     try {
-                        this.visitas = JSON.parse(ev.target.result);
+                        const d = JSON.parse(ev.target.result);
+                        this.visitas = Array.isArray(d) ? d : (d.visitas || []);
+                        if (!Array.isArray(d) && d.letras) { try { localStorage.setItem('archstudio_letras_v1', JSON.stringify(d.letras)); } catch (e) { } }
                         this.guardar();
                         this.renderListaVisitas();
                         if (this.visitas.length) this.seleccionarVisita(this.visitas[0].id);
