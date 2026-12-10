@@ -1579,9 +1579,58 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 return best;
             },
 
+
+            // ------------------------------------------------------------------ puertas: hoja (línea larga) + marca de inicio (línea corta) + arco discontinuo
+            detectarPuertas(segs, cortos) {
+                const puertas = [], fuera = new Set(), fueraC = new Set();
+                const libre = (p, propio) => !segs.some(q => q !== propio && (Math.hypot(q.a.x - p.x, q.a.y - p.y) < 14 || Math.hypot(q.b.x - p.x, q.b.y - p.y) < 14 || this.proy(p, q.a, q.b).d < 10 && this.proy(p, q.a, q.b).t > 0 && this.proy(p, q.a, q.b).t < 1));
+                segs.forEach(L => {
+                    if (fuera.has(L) || L.col === 'verde') return;
+                    const R = Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y);
+                    if (R < 22 || R > 170) return;
+                    [[L.a, L.b], [L.b, L.a]].forEach(([H, T]) => {
+                        if (fuera.has(L)) return;
+                        // la bisagra cae sobre una pared más o menos perpendicular; la punta queda suelta
+                        let W = null;
+                        segs.forEach(q => {
+                            if (q === L || fuera.has(q) || q.col === 'verde') return;
+                            const r = this.proy(H, q.a, q.b), Lq = Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y);
+                            if (r.d > 14 || r.t < -16 / Lq || r.t > 1 + 16 / Lq) return;
+                            const c = Math.abs(((q.b.x - q.a.x) * (T.x - H.x) + (q.b.y - q.a.y) * (T.y - H.y)) / (Lq * R));
+                            if (c < 0.5 && (!W || r.d < W.r.d)) W = { q, r, Lq };
+                        });
+                        if (!W || !libre(T, L)) return;
+                        // arco: trazos cortos (o uno curvo) a distancia ~R de la bisagra
+                        const sobreArco = c => c.col !== 'verde' && c.t.puntos.every(p => Math.abs(Math.hypot(p.x - H.x, p.y - H.y) - R) < Math.max(8, 0.3 * R));
+                        const arco = cortos.filter(c => !fueraC.has(c) && sobreArco(c));
+                        const largos = segs.filter(q => q !== L && !fuera.has(q) && q.col !== 'verde' && [q.a, q.b].every(p => Math.abs(Math.hypot(p.x - H.x, p.y - H.y) - R) < Math.max(8, 0.3 * R)) && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < R);
+                        const pts = [].concat(...arco.map(c => c.t.puntos));
+                        largos.forEach(q => pts.push(q.a, q.b));
+                        if (pts.length < 4 || arco.length + largos.length < 2) return;
+                        const u = { x: (W.q.b.x - W.q.a.x) / W.Lq, y: (W.q.b.y - W.q.a.y) / W.Lq };
+                        const lado = pts.reduce((s, p) => s + ((p.x - H.x) * u.x + (p.y - H.y) * u.y), 0);
+                        const dir = lado >= 0 ? u : { x: -u.x, y: -u.y };
+                        // el arco tiene que ir de la punta de la hoja hacia la pared, en ese lado
+                        const lejos = pts.reduce((m, p) => Math.max(m, (p.x - H.x) * dir.x + (p.y - H.y) * dir.y), 0);
+                        if (lejos < 0.5 * R) return;
+                        fuera.add(L); arco.forEach(c => fueraC.add(c)); largos.forEach(q => fuera.add(q));
+                        const E = { x: H.x + dir.x * R, y: H.y + dir.y * R };
+                        // marca de inicio (línea corta) junto al final del hueco
+                        cortos.forEach(c => { const bb = c.bb; if (c.col !== 'verde' && Math.hypot((bb.x0 + bb.x1) / 2 - E.x, (bb.y0 + bb.y1) / 2 - E.y) < Math.max(14, 0.35 * R)) fueraC.add(c); });
+                        segs.forEach(q => { if (q !== L && !fuera.has(q) && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < 0.6 * R && (Math.hypot(q.a.x - E.x, q.a.y - E.y) < 0.35 * R || Math.hypot(q.b.x - E.x, q.b.y - E.y) < 0.35 * R)) fuera.add(q); });
+                        puertas.push({ H: { x: W.r.x, y: W.r.y }, E, dir, hoja: { x: (T.x - H.x) / R, y: (T.y - H.y) / R }, R, col: W.q.col });
+                    });
+                });
+                return { puertas, fuera, fueraC };
+            },
             // ------------------------------------------------------------------ 4. todo junto
             interpretar(app, hoja) {
-                const { segs, cortos } = this.trocear(hoja);
+                const tro = this.trocear(hoja);
+                const dp = this.detectarPuertas(tro.segs, tro.cortos);
+                const cortos = tro.cortos.filter(c => !dp.fueraC.has(c));
+                const segs = tro.segs.filter(q => !dp.fuera.has(q));
+                // el hueco de la puerta se cierra con la pared para que la línea siga siendo una sola
+                dp.puertas.forEach(d => segs.push({ a: { x: d.H.x, y: d.H.y }, b: { x: d.E.x, y: d.E.y }, col: d.col, puente: true }));
                 const limpios = this.limpiar(segs.filter(s => s.col !== 'verde'));
                 const verdes = segs.filter(s => s.col === 'verde');
                 const tramos = this.partir(limpios);
@@ -1666,8 +1715,23 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const v = viejasE.find(e => this.dentro(e, c.poly));
                     return { id: v && v.auto ? v.id : id(), tipo: 'estancia', auto: true, x: Math.round(p.x), y: Math.round(p.y), nombre: v ? v.nombre || '' : '', sup: c.supEscrita || (v && (v.supManual || (!v.auto && v.sup))) || null, supManual: v && v.supManual || null, poly: c.poly.map(q => [q.x, q.y]), tramos: c.tramos.map(k => muros[k] && muros[k].id) };
                 });
+                // puertas reconocidas
+                dp.puertas.forEach(d => {
+                    const C = { x: d.H.x + d.dir.x * d.R / 2, y: d.H.y + d.dir.y * d.R / 2 };
+                    let best = null;
+                    muros.forEach(m => { const r = this.proy(C, { x: m.x1, y: m.y1 }, { x: m.x2, y: m.y2 }); if (r.t >= -0.05 && r.t <= 1.05 && (!best || r.d < best.r.d)) best = { m, r }; });
+                    if (!best || best.r.d > 20) return;
+                    const m = best.m, L = Math.hypot(m.x2 - m.x1, m.y2 - m.y1) || 1, u = { x: (m.x2 - m.x1) / L, y: (m.y2 - m.y1) / L };
+                    const tH = this.proy(d.H, { x: m.x1, y: m.y1 }, { x: m.x2, y: m.y2 }).t;
+                    let nb;
+                    if (m.clase === 'interior') nb = { x: -u.y, y: u.x };
+                    else { const ne = app.normalExterior(m, { trazos: muros }); nb = { x: -ne.nx, y: -ne.ny }; }
+                    const abre = (d.hoja.x * nb.x + d.hoja.y * nb.y) >= 0 ? 1 : -1;
+                    huecos.push({ id: id(), tipo: 'hueco', auto: true, clase: 'puerta', muroId: m.id, t: Math.round(Math.max(0.02, Math.min(0.98, best.r.t)) * 1000) / 1000,
+                        ancho: null, anchoPx: d.R, alto: 2.1, bisagra: tH > best.r.t ? 1 : -1, abre, clave: 'P' + Math.round(C.x) + '_' + Math.round(C.y), px: C.x, py: C.y });
+                });
                 // las ventanas antiguas se respetan si no se ha cambiado su texto (para no perder ajustes)
-                huecos.forEach(h => { const v = viejos.find(o => o.tipo === 'hueco' && o.clave === h.clave); if (v) { if (v.sistema) h.sistema = v.sistema; if (v.claseManual) { h.clase = v.claseManual; h.claseManual = v.claseManual; } } });
+                huecos.forEach(h => { const v = viejos.find(o => o.tipo === 'hueco' && (o.clave === h.clave || (h.clase === 'puerta' && o.clase === 'puerta' && o.px != null && Math.hypot(o.px - h.px, o.py - h.py) < 20))); if (v && h.clase === 'puerta') { if (v.entrada) h.entrada = true; if (v.giroManual) { h.bisagra = v.bisagra; h.abre = v.abre; h.giroManual = true; } } if (v) { if (v.sistema) h.sistema = v.sistema; if (v.claseManual) { h.clase = v.claseManual; h.claseManual = v.claseManual; } } });
                 const manuales = (hoja.trazos || []).filter(t => !t.auto && t.tipo !== 'estancia' && !t.huerfano);
                 // puertas puestas a mano sobre muros interpretados: se vuelven a colocar en el muro más cercano
                 manuales.forEach(h => {
@@ -1695,6 +1759,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 if (!g || !g.ok) { hoja.interpEstado = g ? g.motivo : 'Sin geometría'; return; }
                 hoja.interpEstado = g.avisos.join(' ');
                 g.W.forEach(w => { const m = w.m; if (m.auto && !m.cotaDirecta) { m.longitud = Math.round(w.L * 100) / 100; m.calculada = true; } });
+                hoja.trazos.filter(t => t.tipo === 'hueco' && t.auto && t.anchoPx).forEach(h => { h.ancho = Math.round(h.anchoPx * g.esc * 100) / 100; });
                 const porId = {}; g.W.forEach(w => porId[w.id] = w);
                 hoja.trazos.filter(t => t.tipo === 'estancia' && t.auto && t.poly).forEach(e => {
                     const pr = e.poly.map(([x, y]) => g.aReal(x, y));
@@ -2238,6 +2303,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             },
             async generar(app, v) {
                 const hojas = this.hojasCon(app, v), res = { pdf: null, dxf: [], avisos: [], hojas: [] };
+                (v.hojasPlano || []).filter(h => !hojas.includes(h) && (h.trazos || []).some(t => t.tipo === 'lapiz' || t.tipo === 'muro')).forEach(h => res.avisos.push(`${h.nombre}: no he encontrado ninguna cota en el dibujo (o ninguna se ha podido leer), así que no puedo dibujarlo a escala.`));
                 const listas = [];
                 hojas.forEach(h => {
                     try {
@@ -3753,7 +3819,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 const t = this.trazoSel();
                 if (!t) return;
                 if (['longitud', 'ancho', 'alto', 'sup'].includes(campo)) { t[campo] = this.numeroDe(val); if (campo === 'sup') t.supManual = t.sup; }
-                else if (campo === 'bisagra' || campo === 'abre') t[campo] = -((t[campo]) || 1);
+                else if (campo === 'bisagra' || campo === 'abre') { t[campo] = -((t[campo]) || 1); t.giroManual = true; }
                 else if (campo === 'entrada') t[campo] = !!val;
                 else if (campo === 'nombre') t[campo] = String(val || '').toUpperCase().trim();
                 else if (campo === 'clase' && t.auto) { t.clase = val; t.claseManual = val; }
@@ -3825,7 +3891,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         </div>
                         <div class="flex flex-wrap items-center gap-3">
                             ${t.auto ? '' : seg([['ventana', 'Ventana'], ['puerta', 'Puerta']], t.clase, "app.editarSel('clase', ")}
-                            ${t.auto ? `<span class="text-sm text-slate-600">Medidas leídas del verde: <strong class="mono">${t.ancho ? this.fmtM(t.ancho) : '?'} × ${t.alto ? this.fmtM(t.alto) : '?'} m</strong> · para cambiarlas toca el número verde</span>` : campoNum('ancho', 'Ancho (m)', t.ancho) + campoNum('alto', 'Alto (m)', t.alto)}
+                            ${t.auto && t.clase === 'puerta' ? `<span class="text-sm text-slate-600">Puerta reconocida en el dibujo: <strong class="mono">${t.ancho ? this.fmtM(t.ancho) + ' m' : '?'}</strong> de paso</span>` : t.auto ? `<span class="text-sm text-slate-600">Medidas leídas del verde: <strong class="mono">${t.ancho ? this.fmtM(t.ancho) : '?'} × ${t.alto ? this.fmtM(t.alto) : '?'} m</strong> · para cambiarlas toca el número verde</span>` : campoNum('ancho', 'Ancho (m)', t.ancho) + campoNum('alto', 'Alto (m)', t.alto)}
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
                             ${t.clase === 'puerta' ? `
@@ -4350,6 +4416,7 @@ Observaciones: ${v.amianto.obs}
                             await escribirArchivo(dirExp, `Plano_${v.id}.pdf`, planoRes.pdf);
                             for (const d of planoRes.dxf) await escribirArchivo(dirExp, d.nombre, d.blob);
                         }
+                        if (planoRes && !planoRes.pdf && planoRes.avisos.length) await escribirArchivo(dirExp, 'Plano_NO_generado.txt', 'No se ha podido generar el plano a escala (PDF/DXF):\n- ' + planoRes.avisos.join('\n- '));
 
                         if (fotosProcesadas.length > 0) {
                             const dirFotos = await dirExp.getDirectoryHandle('Fotografias_10x15_50ppp', { create: true });
@@ -4379,6 +4446,7 @@ Observaciones: ${v.amianto.obs}
                     rutaExpediente.file(`Plano_${v.id}.pdf`, planoRes.pdf);
                     planoRes.dxf.forEach(d => rutaExpediente.file(d.nombre, d.blob));
                 }
+                if (planoRes && !planoRes.pdf && planoRes.avisos.length) rutaExpediente.file('Plano_NO_generado.txt', 'No se ha podido generar el plano a escala (PDF/DXF):\n- ' + planoRes.avisos.join('\n- '));
 
                 if (fotosProcesadas.length > 0) {
                     const carpetaFotos = rutaExpediente.folder('Fotografias_10x15_50ppp');
