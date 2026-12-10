@@ -1254,6 +1254,15 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     '7': [[L([0.1, 0], [0.9, 0], [0.35, 1])], [L([0.1, 0], [0.9, 0], [0.4, 1]), L([0.35, 0.5], [0.85, 0.5])], [L([0.1, 0.15], [0.15, 0], [0.9, 0], [0.45, 1])], [L([0.1, 0], [0.9, 0], [0.55, 1])]],
                     '8': [[A(0.5, 0.25, 0.27, 0.25, 0, -360).concat(A(0.5, 0.74, 0.32, 0.26, -90, 270))], [A(0.5, 0.74, 0.32, 0.26, 90, -270).concat(A(0.5, 0.25, 0.27, 0.25, 90, 450))], [A(0.5, 0.25, 0.27, 0.25, 135, 495).concat(A(0.5, 0.74, 0.32, 0.26, -45, 315))]],
                     '9': [[A(0.45, 0.3, 0.32, 0.3, 0, -360).concat(L([0.77, 0.3], [0.7, 1]))], [A(0.45, 0.3, 0.32, 0.3, 30, -330).concat(L([0.77, 0.3], [0.55, 1]))], [A(0.45, 0.28, 0.32, 0.28, 0, 360), L([0.77, 0.1], [0.77, 1])]],
+                    'S': [[A(0.5, 0.25, 0.38, 0.25, -20, -270).concat(A(0.5, 0.75, 0.38, 0.25, -90, 160))], [A(0.5, 0.26, 0.35, 0.26, -10, -260).concat(A(0.5, 0.74, 0.4, 0.26, -100, 170))]],
+                    'C': [[A(0.6, 0.5, 0.5, 0.5, -45, -315)], [A(0.6, 0.5, 0.5, 0.5, -30, -320)], [A(0.55, 0.5, 0.45, 0.5, -60, -300)]],
+                    'B': [[L([0.15, 1], [0.15, 0]).concat(A(0.15, 0.25, 0.6, 0.25, -90, 90), A(0.15, 0.75, 0.75, 0.25, -90, 90))], [L([0.15, 0], [0.15, 1]), L([0.15, 0]).concat(A(0.15, 0.25, 0.6, 0.25, -90, 90), A(0.15, 0.75, 0.75, 0.25, -90, 90))]],
+                    'H': [[L([0.1, 0], [0.1, 1]), L([0.9, 0], [0.9, 1]), L([0.1, 0.5], [0.9, 0.5])], [L([0.1, 0], [0.1, 1]), L([0.1, 0.5], [0.9, 0.5]), L([0.9, 0], [0.9, 1])], [L([0.1, 0], [0.1, 1], [0.1, 0.5], [0.9, 0.5]), L([0.9, 0], [0.9, 1])]],
+                    'R': [[L([0.15, 1], [0.15, 0]).concat(A(0.15, 0.27, 0.65, 0.27, -90, 90), L([0.15, 0.54], [0.85, 1]))], [L([0.15, 0], [0.15, 1]), L([0.15, 0]).concat(A(0.15, 0.27, 0.65, 0.27, -90, 90), L([0.15, 0.54], [0.85, 1]))]],
+                    'P': [[L([0.15, 1], [0.15, 0]).concat(A(0.15, 0.27, 0.7, 0.27, -90, 90))], [L([0.15, 0], [0.15, 1]), L([0.15, 0]).concat(A(0.15, 0.27, 0.7, 0.27, -90, 90))]],
+                    'A': [[L([0.05, 1], [0.5, 0], [0.95, 1]), L([0.25, 0.6], [0.75, 0.6])], [L([0.05, 1], [0.5, 0], [0.95, 1], [0.95, 1]).concat(L([0.25, 0.6], [0.75, 0.6]))]],
+                    'T': [[L([0.05, 0], [0.95, 0]), L([0.5, 0], [0.5, 1])]],
+                    'D': [[L([0.15, 1], [0.15, 0]).concat(A(0.15, 0.5, 0.75, 0.5, -90, 90))], [L([0.15, 0], [0.15, 1]), L([0.15, 0]).concat(A(0.15, 0.5, 0.75, 0.5, -90, 90))]],
                     'x': [[L([0.1, 0.1], [0.9, 0.9]), L([0.9, 0.1], [0.1, 0.9])], [L([0.1, 0.05], [0.9, 0.95]), L([0.85, 0.05], [0.15, 0.95])], [L([0.2, 0.15], [0.8, 0.85]), L([0.8, 0.2], [0.2, 0.8])]]
                 };
             },
@@ -1307,7 +1316,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 if (!this._base) {
                     this._base = [];
                     const D = this.definiciones();
-                    Object.entries(D).forEach(([c, vars]) => vars.forEach(tr => this._base.push({ c, ...this.nube(tr.map(t => t.map(([x, y]) => c === 'x' ? [x * 0.7, y * 0.6] : [x * 0.6, y]))) })));
+                    Object.entries(D).forEach(([c, vars]) => vars.forEach(tr => this._base.push({ c, ...this.nube(tr.map(t => t.map(([x, y]) => c === 'x' ? [x * 0.7, y * 0.6] : /[A-Z]/.test(c) ? [x * 0.8, y] : [x * 0.6, y]))) })));
                 }
                 const apr = this.aprendidas(), cuenta = {};
                 apr.forEach(t => cuenta[t.c] = (cuenta[t.c] || 0) + 1);
@@ -1328,10 +1337,11 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 this._apr = null;
             },
             // Reconoce un carácter (lista de trazos en px). Devuelve {c, d}
-            caracter(trazos) {
+            caracter(trazos, conj) {
                 const q = this.nube(trazos);
                 let best = null;
                 this.plantillas().forEach(t => {
+                    if (conj ? !conj.includes(t.c) : /[A-Z]/.test(t.c)) return;
                     let d = this.distNube(q.pts, t.pts);
                     // la forma (ancho/alto) ayuda a separar 1 de 7 y de x
                     d *= 1 + 0.35 * Math.abs(Math.log((q.asp + 0.05) / (t.asp + 0.05)));
@@ -1346,7 +1356,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 return false;
             },
             // Separa una palabra (trazos cortos agrupados) en caracteres y la lee: "3,45", "150x210"...
-            leer(trazos) {
+            leer(trazos, conj) {
                 if (!trazos.length) return { texto: '', chars: [] };
                 const bb = t => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; t.forEach(([x, y]) => { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); }); return { x0: a, y0: b, x1: c, y1: d, w: c - a, h: d - b }; };
                 const items = trazos.map((t, i) => ({ t, b: bb(t), i })).sort((p, q) => p.b.x0 - q.b.x0);
@@ -1363,16 +1373,17 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 });
                 const chars = grupos.map(g => {
                     const w = g.x1 - g.x0, h = g.y1 - g.y0;
-                    if (g.peq || (Math.max(w, h) < H * 0.32 && g.y0 > yBase - H * 0.55)) return { c: ',', t: g.t, idx: g.idx };
-                    const r = this.caracter(g.t);
+                    if (g.peq || (Math.max(w, h) < H * 0.32 && g.y0 > yBase - H * 0.55)) return conj ? null : { c: ',', t: g.t, idx: g.idx };
+                    const r = this.caracter(g.t, conj);
                     let c = r.c;
                     // "x": dos trazos que se cruzan y más bajos que los números
-                    if (g.t.length === 2 && h < H * 0.8 && this.secortan(g.t[0], g.t[1])) c = 'x';
+                    if (!conj && g.t.length === 2 && h < H * 0.8 && this.secortan(g.t[0], g.t[1])) c = 'x';
                     if (c === 'x' && h > H * 0.8 && w < h * 0.5) c = '1';
                     return { c, t: g.t, idx: g.idx, d: r.d };
                 });
-                let texto = chars.map(c => c.c).join('').replace(/^,+|,+$/g, '').replace(/,+/g, ',');
-                return { texto, chars };
+                const chs = chars.filter(Boolean);
+                let texto = chs.map(c => c.c).join('').replace(/^,+|,+$/g, '').replace(/,+/g, ',');
+                return { texto, chars: chs };
             }
         };
 
@@ -1435,7 +1446,19 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (usados < 0.5 * L && Math.max(bb.w, bb.h) < 70) cortos.push({ t, col, bb });   // garabato: probablemente letra
                 });
                 // lo escrito dentro de un círculo es la letra de la estancia: no es una cota
-                const fuera = cortos.filter(c => !circulos.some(b => c.bb.x0 >= b.x0 - 4 && c.bb.x1 <= b.x1 + 4 && c.bb.y0 >= b.y0 - 4 && c.bb.y1 <= b.y1 + 4));
+                const dentroC = (c, b) => c.bb.x0 >= b.x0 - 4 && c.bb.x1 <= b.x1 + 4 && c.bb.y0 >= b.y0 - 4 && c.bb.y1 <= b.y1 + 4;
+                const fuera = cortos.filter(c => !circulos.some(b => dentroC(c, b)));
+                // la inicial de la estancia dentro del círculo
+                circulos.forEach(b => {
+                    const tr = cortos.filter(c => dentroC(c, b)).map(c => c.t);
+                    b.x = (b.x0 + b.x1) / 2; b.y = (b.y0 + b.y1) / 2; b.trazos = tr;
+                    b.letra = '';
+                    if (tr.length) try {
+                        const r = LETRAS.leer(tr.map(t => t.puntos.map(p => [p.x, p.y])), ['S', 'C', 'B', 'H', 'R', 'P', 'A', 'T', 'D']);
+                        // la primera es letra; detrás puede ir un número (H1, H2…) o la P de AP
+                        b.letra = r.chars.map((c, i) => i === 0 ? c.c : (LETRAS.caracter(c.t, ['P', '1', '2', '3', '4', '5', '6', '7', '8', '9']) || {}).c || '').join('');
+                    } catch (e) { console.warn(e); }
+                });
                 return { segs, cortos: fuera, circulos };
             },
             palabras(cortos, hoja) {
@@ -1476,7 +1499,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             },
 
             // ------------------------------------------------------------------ 2. limpiar segmentos (ángulos, esquinas, uniones)
-            limpiar(segs) {
+            limpiar(segs, huecosLinea) {
                 const TOL = 18;
                 // ángulo: 0/45/90...
                 segs.forEach(s => {
@@ -1492,17 +1515,27 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     cambio = false;
                     for (let i = 0; i < segs.length && !cambio; i++) for (let j = i + 1; j < segs.length && !cambio; j++) {
                         const A = segs[i], B = segs[j];
-                        if (A.col !== B.col) continue;
                         const ua = Math.atan2(A.b.y - A.a.y, A.b.x - A.a.x), ub = Math.atan2(B.b.y - B.a.y, B.b.x - B.a.x);
                         let da = Math.abs(ua - ub) % Math.PI; da = Math.min(da, Math.PI - da);
                         if (da > 0.1) continue;
                         const p1 = this.proy(B.a, A.a, A.b), p2 = this.proy(B.b, A.a, A.b);
                         if (p1.d > 9 || p2.d > 9) continue;
                         const LA = Math.hypot(A.b.x - A.a.x, A.b.y - A.a.y), tmin = Math.min(p1.t, p2.t), tmax = Math.max(p1.t, p2.t);
-                        if (tmin > 1 + TOL / LA || tmax < -TOL / LA) continue;
+                        if (A.col !== B.col) {   // una línea repasada con otro color: solo si se solapan de verdad
+                            const sol = Math.min(1, tmax) - Math.max(0, tmin);
+                            if (sol * LA < 0.5 * Math.min(LA, Math.hypot(B.b.x - B.a.x, B.b.y - B.a.y))) continue;
+                        } else if (tmin > 1 + TOL / LA || tmax < -TOL / LA) {
+                            // hueco en la línea (puerta o paso): se cierra y se apunta
+                            const gap = (tmin > 1 ? tmin - 1 : -tmax) * LA;
+                            if (gap > TOL && gap < 90 && huecosLinea) {
+                                const t0g = tmin > 1 ? 1 : tmax, t1g = tmin > 1 ? tmin : 0;
+                                huecosLinea.push({ a: { x: A.a.x + (A.b.x - A.a.x) * t0g, y: A.a.y + (A.b.y - A.a.y) * t0g }, b: { x: A.a.x + (A.b.x - A.a.x) * t1g, y: A.a.y + (A.b.y - A.a.y) * t1g }, col: A.col });
+                            } else continue;
+                        }
+                        const PRI = { rojo: 3, negro: 2, azul: 1 };
                         const t0 = Math.min(0, tmin), t1 = Math.max(1, tmax);
                         const a = { x: A.a.x + (A.b.x - A.a.x) * t0, y: A.a.y + (A.b.y - A.a.y) * t0 }, b = { x: A.a.x + (A.b.x - A.a.x) * t1, y: A.a.y + (A.b.y - A.a.y) * t1 };
-                        segs[i] = { a, b, col: A.col, src: A.src }; segs.splice(j, 1); cambio = true;
+                        segs[i] = { a, b, col: (PRI[B.col] || 0) > (PRI[A.col] || 0) ? B.col : A.col, src: A.src }; segs.splice(j, 1); cambio = true;
                     }
                 }
                 // esquinas: extremos cerca de otro segmento -> se cortan / alargan hasta el cruce
@@ -1604,11 +1637,14 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             // ------------------------------------------------------------------ puertas: hoja (línea larga) + marca de inicio (línea corta) + arco discontinuo
             detectarPuertas(segs, cortos) {
                 const puertas = [], fuera = new Set(), fueraC = new Set();
+                let X0 = 1e9, Y0 = 1e9, X1 = -1e9, Y1 = -1e9;
+                segs.forEach(q => [q.a, q.b].forEach(p => { X0 = Math.min(X0, p.x); Y0 = Math.min(Y0, p.y); X1 = Math.max(X1, p.x); Y1 = Math.max(Y1, p.y); }));
+                const Rmax = Math.min(170, 0.22 * Math.max(X1 - X0, Y1 - Y0));
                 const libre = (p, propio) => !segs.some(q => q !== propio && (Math.hypot(q.a.x - p.x, q.a.y - p.y) < 14 || Math.hypot(q.b.x - p.x, q.b.y - p.y) < 14 || this.proy(p, q.a, q.b).d < 10 && this.proy(p, q.a, q.b).t > 0 && this.proy(p, q.a, q.b).t < 1));
                 segs.forEach(L => {
                     if (fuera.has(L) || L.col === 'verde') return;
                     const R = Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y);
-                    if (R < 22 || R > 170) return;
+                    if (R < 18 || R > Rmax) return;
                     [[L.a, L.b], [L.b, L.a]].forEach(([H, T]) => {
                         if (fuera.has(L)) return;
                         // la bisagra cae sobre una pared más o menos perpendicular; la punta queda suelta
@@ -1622,12 +1658,20 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         });
                         if (!W || !libre(T, L)) return;
                         // arco: trazos cortos (o uno curvo) a distancia ~R de la bisagra
-                        const sobreArco = c => c.col !== 'verde' && c.t.puntos.every(p => Math.abs(Math.hypot(p.x - H.x, p.y - H.y) - R) < Math.max(8, 0.3 * R));
+                        const hx0 = (T.x - H.x) / R, hy0 = (T.y - H.y) / R;
+                        const enGiro = p => { const d = Math.hypot(p.x - H.x, p.y - H.y) || 1; return Math.abs(d - R) < Math.max(7, 0.18 * R) && ((p.x - H.x) * hx0 + (p.y - H.y) * hy0) / d > -0.2; };
+                        const sobreArco = c => c.col !== 'verde' && c.t.puntos.every(enGiro);
                         const arco = cortos.filter(c => !fueraC.has(c) && sobreArco(c));
-                        const largos = segs.filter(q => q !== L && !fuera.has(q) && q.col !== 'verde' && [q.a, q.b].every(p => Math.abs(Math.hypot(p.x - H.x, p.y - H.y) - R) < Math.max(8, 0.3 * R)) && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < R);
+                        const largos = segs.filter(q => q !== L && !fuera.has(q) && q.col !== 'verde' && [q.a, q.b].every(enGiro) && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < R);
                         const pts = [].concat(...arco.map(c => c.t.puntos));
                         largos.forEach(q => pts.push(q.a, q.b));
                         if (pts.length < 4 || arco.length + largos.length < 2) return;
+                        // el arco tiene que recorrer el giro: desde cerca de la punta de la hoja hasta cerca de la pared
+                        const hx = (T.x - H.x) / R, hy = (T.y - H.y) / R;
+                        const angs = pts.map(p => Math.acos(Math.max(-1, Math.min(1, ((p.x - H.x) * hx + (p.y - H.y) * hy) / (Math.hypot(p.x - H.x, p.y - H.y) || 1)))) * 180 / Math.PI);
+                        if (Math.min(...angs) > 35 || Math.max(...angs) < 55) return;
+                        const cajas = new Set(angs.filter(a => a <= 100).map(a => Math.min(5, Math.floor(a / 15))));
+                        if (cajas.size < 3) return;
                         const u = { x: (W.q.b.x - W.q.a.x) / W.Lq, y: (W.q.b.y - W.q.a.y) / W.Lq };
                         const lado = pts.reduce((s, p) => s + ((p.x - H.x) * u.x + (p.y - H.y) * u.y), 0);
                         const dir = lado >= 0 ? u : { x: -u.x, y: -u.y };
@@ -1647,12 +1691,15 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             // ------------------------------------------------------------------ 4. todo junto
             interpretar(app, hoja) {
                 const tro = this.trocear(hoja);
+                const lect = hoja.lecturas || {};
+                tro.circulos.forEach(c => { c.key = 'C' + (c.trazos || []).map(t => t.id).sort().join('|'); if (lect[c.key] != null) { c.letra = lect[c.key]; c.corregido = true; } });
                 const dp = this.detectarPuertas(tro.segs, tro.cortos);
                 const cortos = tro.cortos.filter(c => !dp.fueraC.has(c));
                 const segs = tro.segs.filter(q => !dp.fuera.has(q));
                 // el hueco de la puerta se cierra con la pared para que la línea siga siendo una sola
                 dp.puertas.forEach(d => segs.push({ a: { x: d.H.x, y: d.H.y }, b: { x: d.E.x, y: d.E.y }, col: d.col, puente: true }));
-                const limpios = this.limpiar(segs.filter(s => s.col !== 'verde'));
+                const huecosLinea = [];
+                const limpios = this.limpiar(segs.filter(s => s.col !== 'verde'), huecosLinea);
                 const verdes = segs.filter(s => s.col === 'verde');
                 const tramos = this.partir(limpios);
                 const rayita = c => {
@@ -1707,8 +1754,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (par && cara) {   // medidas interiores de la estancia: ancho (horizontal) x fondo (vertical)
                         const A = this.valorLong(par[1]), B = this.valorLong(par[2]);
                         const xs = cara.poly.slice().sort((p, q) => p.x - q.x), ys = cara.poly.slice().sort((p, q) => p.y - q.y);
-                        if (A) restr.push({ p1: xs[0], p2: xs[xs.length - 1], d: { x: 1, y: 0 }, valor: A });
-                        if (B) restr.push({ p1: ys[ys.length - 1], p2: ys[0], d: { x: 0, y: -1 }, valor: B });
+                        if (A) restr.push({ p1: xs[0], p2: xs[xs.length - 1], d: { x: 1, y: 0 }, valor: A, palabra: w });
+                        if (B) restr.push({ p1: ys[ys.length - 1], p2: ys[0], d: { x: 0, y: -1 }, valor: B, palabra: w });
                         w.uso = 'medidas'; cara.medidas = w;
                         return;
                     }
@@ -1732,24 +1779,47 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         const rT = this.proy(w, s0.a, s0.b);
                         if (hermanos.length > 1 && Math.abs(rT.t - 0.5) < 0.18 && largoM(best.m) < total * 0.7) {
                             const L = Math.hypot(s0.b.x - s0.a.x, s0.b.y - s0.a.y);
-                            restr.push({ p1: s0.a, p2: s0.b, d: { x: (s0.b.x - s0.a.x) / L, y: (s0.b.y - s0.a.y) / L }, valor: v });
+                            restr.push({ p1: s0.a, p2: s0.b, d: { x: (s0.b.x - s0.a.x) / L, y: (s0.b.y - s0.a.y) / L }, valor: v, palabra: w });
                             w.uso = 'cota'; w.destino = { x: rT.x, y: rT.y };
                             return;
                         }
                         if (usos[best.m.id] && usos[best.m.id].d <= best.r.d) return;
                         if (usos[best.m.id]) usos[best.m.id].w.uso = null;
-                        best.m.longitud = v; best.m.cotaDirecta = true; usos[best.m.id] = { w, d: best.r.d };
+                        best.m.longitud = v; best.m.cotaDirecta = true; best.m.palabra = w; usos[best.m.id] = { w, d: best.r.d };
                         w.uso = 'cota'; w.destino = { x: best.r.x, y: best.r.y };
                         return;
                     }
                     if (cara && t.includes(',')) { cara.supEscrita = parseFloat(t.replace(',', '.')); w.uso = 'superficie'; }
                 });
+                // cotas que no cuadran con las proporciones del dibujo (casi seguro mal leídas): se descartan y se marcan
+                const med = [];
+                muros.forEach(m => { if (m.cotaDirecta) med.push({ r: m.longitud / (largoM(m) || 1), m }); });
+                restr.forEach(r => { const px = Math.abs((r.p2.x - r.p1.x) * r.d.x + (r.p2.y - r.p1.y) * r.d.y); if (px > 5) med.push({ r: r.valor / px, q: r }); });
+                if (med.length >= 3) {
+                    const rs = med.map(o => o.r).sort((a, b) => a - b), mediana = rs[Math.floor(rs.length / 2)];
+                    med.forEach(o => {
+                        if (o.r / mediana < 1.9 && mediana / o.r < 1.9) return;
+                        const w = o.m ? o.m.palabra : o.q.palabra;
+                        if (w && w.corregido) return;   // lo que David ha corregido a mano se respeta
+                        if (o.m) { o.m.longitud = null; o.m.cotaDirecta = false; }
+                        if (o.q) o.q.valor = 0;
+                        if (w) { w.uso = null; w.descartada = true; }
+                    });
+                    for (let i = restr.length - 1; i >= 0; i--) if (!(restr[i].valor > 0)) restr.splice(i, 1);
+                }
+                restr.forEach(r => delete r.palabra);
+                muros.forEach(m => delete m.palabra);
                 // estancias
                 const viejasE = (hoja.trazos || []).filter(t => t.tipo === 'estancia');
+                let nH = 0;
+                const NOMBRE = { S: 'SALA-MENJADOR', C: 'CUINA', B: 'BANY', R: 'REBEDOR', P: 'PAS', AP: 'ALTRA PEÇA', A: 'ALTRA PEÇA', T: 'TERRASSA', D: 'DISTRIBUIDOR', SC: 'SALA-CUINA' };
+                const nombreDe = l => { l = String(l || '').toUpperCase(); if (/^H/.test(l)) { const n = parseInt(l.slice(1), 10); return 'HABITACIÓ ' + (n > 0 ? n : ++nH); } return NOMBRE[l] || NOMBRE[l[0]] || ''; };
                 const estancias = caras.map(c => {
-                    const p = this.centro(c.poly);
+                    const circ = tro.circulos.find(o => this.dentro(o, c.poly));
+                    const p = circ ? { x: circ.x, y: circ.y + (circ.y1 - circ.y0) / 2 + 14 } : this.centro(c.poly);
                     const v = viejasE.find(e => this.dentro(e, c.poly));
-                    return { id: v && v.auto ? v.id : id(), tipo: 'estancia', auto: true, x: Math.round(p.x), y: Math.round(p.y), nombre: v ? v.nombre || '' : '', sup: c.supEscrita || (v && (v.supManual || (!v.auto && v.sup))) || null, supManual: v && v.supManual || null, poly: c.poly.map(q => [q.x, q.y]), tramos: c.tramos.map(k => muros[k] && muros[k].id) };
+                    const nombreAuto = circ ? nombreDe(circ.letra) : '';
+                    return { id: v && v.auto ? v.id : id(), tipo: 'estancia', auto: true, x: Math.round(p.x), y: Math.round(p.y), nombre: v && v.nombreManual ? v.nombre : (nombreAuto || (v ? v.nombre || '' : '')), nombreManual: !!(v && v.nombreManual), inicial: circ ? circ.letra : null, circulo: circ ? { key: circ.key, x: circ.x1 + 2, y: circ.y1 - 6 } : null, sup: c.supEscrita || (v && (v.supManual || (!v.auto && v.sup))) || null, supManual: v && v.supManual || null, poly: c.poly.map(q => [q.x, q.y]), tramos: c.tramos.map(k => muros[k] && muros[k].id) };
                 });
                 // puertas reconocidas
                 dp.puertas.forEach(d => {
@@ -1765,6 +1835,15 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const abre = (d.hoja.x * nb.x + d.hoja.y * nb.y) >= 0 ? 1 : -1;
                     huecos.push({ id: id(), tipo: 'hueco', auto: true, clase: 'puerta', muroId: m.id, t: Math.round(Math.max(0.02, Math.min(0.98, best.r.t)) * 1000) / 1000,
                         ancho: null, anchoPx: d.R, alto: 2.1, bisagra: tH > best.r.t ? 1 : -1, abre, clave: 'P' + Math.round(C.x) + '_' + Math.round(C.y), px: C.x, py: C.y });
+                });
+                // huecos dejados en una línea = puertas o pasos
+                huecosLinea.forEach(g => {
+                    const C = { x: (g.a.x + g.b.x) / 2, y: (g.a.y + g.b.y) / 2 }, w = Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y);
+                    if (huecos.some(h => h.clase === 'puerta' && h.px != null && Math.hypot(h.px - C.x, h.py - C.y) < w)) return;
+                    let best = null;
+                    muros.forEach(m => { const r = this.proy(C, { x: m.x1, y: m.y1 }, { x: m.x2, y: m.y2 }); if (r.t > 0 && r.t < 1 && (!best || r.d < best.r.d)) best = { m, r }; });
+                    if (!best || best.r.d > 6) return;
+                    huecos.push({ id: id(), tipo: 'hueco', auto: true, clase: 'puerta', muroId: best.m.id, t: Math.round(best.r.t * 1000) / 1000, ancho: null, anchoPx: w, alto: 2.1, bisagra: 1, abre: 1, clave: 'G' + Math.round(C.x) + '_' + Math.round(C.y), px: C.x, py: C.y, hueco: true });
                 });
                 // las ventanas antiguas se respetan si no se ha cambiado su texto (para no perder ajustes)
                 huecos.forEach(h => { const v = viejos.find(o => o.tipo === 'hueco' && (o.clave === h.clave || (h.clase === 'puerta' && o.clase === 'puerta' && o.px != null && Math.hypot(o.px - h.px, o.py - h.py) < 20))); if (v && h.clase === 'puerta') { if (v.entrada) h.entrada = true; if (v.giroManual) { h.bisagra = v.bisagra; h.abre = v.abre; h.giroManual = true; } } if (v) { if (v.sistema) h.sistema = v.sistema; if (v.claseManual) { h.clase = v.claseManual; h.claseManual = v.claseManual; } } });
@@ -1782,7 +1861,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 });
                 hoja.trazos = manuales.concat(muros, huecos, estancias);
                 hoja.restricciones = restr;
-                hoja.palabras = pal.map(w => ({ key: w.key, x: w.x, y: w.y, bb: w.bb, texto: w.texto, leido: w.leido, corregido: w.corregido, uso: w.uso, col: w.col, destino: w.destino || null }));
+                hoja.palabras = pal.map(w => ({ key: w.key, x: w.x, y: w.y, bb: w.bb, texto: w.texto, leido: w.leido, corregido: w.corregido, uso: w.uso, col: w.col, destino: w.uso ? w.destino || null : null, descartada: !!w.descartada }));
                 this.completar(app, hoja);
                 return hoja;
             },
@@ -3625,7 +3704,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             abrirLetra() {
                 const cont = document.getElementById('letraCasillas');
                 document.getElementById('modalLetra').classList.remove('hidden');
-                const chars = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'x'];
+                const chars = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'x', 'S', 'C', 'B', 'H', 'R', 'P', 'A'];
                 this._letraRonda = this._letraRonda || 1;
                 cont.innerHTML = chars.map(c => `<div class="text-center"><div class="text-sm font-bold text-slate-500">${c}</div><canvas data-c="${c}" class="letra-casilla w-full bg-slate-50 border border-slate-300 rounded-xl touch-none" style="height:110px"></canvas></div>`).join('');
                 this._letraTrazos = {};
@@ -3811,6 +3890,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     else if (w.uso === 'ventana') txt = 'V ' + t.replace('x', '×');
                     else if (w.uso === 'medidas') txt = t.replace('x', '×');
                     else if (w.uso === 'superficie') txt = t + ' m²';
+                    else if (w.descartada) txt = (t || '?') + ' ¿no cuadra?';
                     else txt = (t || '?') + ' ?';
                     if (w.corregido) txt = '✓ ' + txt;
                     if (w.destino) { ctx.save(); ctx.strokeStyle = ok ? '#059669' : '#d97706'; ctx.setLineDash([2, 3]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(w.x, w.y); ctx.lineTo(w.destino.x, w.destino.y); ctx.stroke(); ctx.restore(); }
@@ -3910,7 +3990,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 if (['longitud', 'ancho', 'alto', 'sup'].includes(campo)) { t[campo] = this.numeroDe(val); if (campo === 'sup') t.supManual = t.sup; }
                 else if (campo === 'bisagra' || campo === 'abre') { t[campo] = -((t[campo]) || 1); t.giroManual = true; }
                 else if (campo === 'entrada') t[campo] = !!val;
-                else if (campo === 'nombre') t[campo] = String(val || '').toUpperCase().trim();
+                else if (campo === 'nombre') { t[campo] = String(val || '').toUpperCase().trim(); t.nombreManual = !!t[campo]; }
                 else if (campo === 'clase' && t.auto) { t.clase = val; t.claseManual = val; }
                 else if (campo === 'orientacionManual') t[campo] = val || null;
                 else t[campo] = val;
@@ -4792,7 +4872,7 @@ Observaciones: ${v.amianto.obs}
                 <h3 class="font-bold text-lg text-slate-900 flex items-center gap-2"><i data-lucide="pen-line" class="w-5 h-5 text-emerald-600"></i> Aprender mi letra <span id="letraRonda" class="text-slate-500 font-semibold"></span></h3>
                 <button onclick="app.cerrarLetra()" class="w-11 h-11 flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl"><i data-lucide="x" class="w-5 h-5"></i></button>
             </div>
-            <p class="text-[15px] text-slate-600">Escribe con el Apple Pencil cada carácter en su casilla, <strong>del tamaño y con la letra con que escribes las cotas</strong> en los planos. Haz 3 rondas: cuantas más, mejor te leerá.</p>
+            <p class="text-[15px] text-slate-600">Escribe con el Apple Pencil cada número o letra en su casilla, <strong>como lo escribes en los planos</strong> (las letras, como las iniciales de las estancias dentro del círculo). Haz 3 rondas: cuantas más, mejor te leerá.</p>
             <div id="letraCasillas" class="grid grid-cols-4 sm:grid-cols-6 gap-2"></div>
             <div class="flex flex-wrap justify-between items-center gap-2">
                 <button onclick="app.borrarMiLetra()" class="hbtn hbtn-ghost !px-4 text-rose-600 text-sm">Olvidar mi letra</button>
