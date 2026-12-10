@@ -1508,6 +1508,19 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 }).filter(w => w.bb.w + w.bb.h > 6);
             },
 
+            // ventana en verde: ancho y alto en cm, separados por x, punto, coma… o incluso sin nada (120210)
+            medidaVentana(t) {
+                const ok = n => n >= 30 && n <= 300;
+                const g = String(t).match(/\d+/g) || [];
+                if (g.length === 2 && g.every(d => d.length >= 2 && d.length <= 3) && ok(+g[0]) && ok(+g[1])) return [t, g[0], g[1]];
+                const d = g.join('');
+                if (d.length >= 4 && d.length <= 6) {
+                    const cortes = [3, 2, 4].map(k => [d.slice(0, k), d.slice(k)]).filter(([a, b]) => a.length >= 2 && a.length <= 3 && b.length >= 2 && b.length <= 3 && a[0] !== '0' && b[0] !== '0' && ok(+a) && ok(+b));
+                    if (cortes.length) return [t, cortes[0][0], cortes[0][1]];
+                }
+                return null;
+            },
+
             // lado completo de una estancia que contiene el tramo m (tramos seguidos en línea recta)
             ladoEstancia(poly, m) {
                 const n = poly.length; if (n < 3) return null;
@@ -1762,7 +1775,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 pal.forEach(w => {
                     w.uso = null;
                     const t = String(w.texto || '').toLowerCase();
-                    const par = t.match(/^(\d+(?:,\d+)?)x(\d+(?:,\d+)?)$/), num = t.match(/^\d+(?:,\d+)?$/);
+                    let par = t.match(/^(\d+(?:,\d+)?)x(\d+(?:,\d+)?)$/), num = t.match(/^\d+(?:,\d+)?$/);
+                    if (w.col === 'verde' && !par) par = this.medidaVentana(t);
                     if (w.col === 'verde') {
                         const ext = muros.filter(m => m.clase !== 'interior');
                         let best = null;
