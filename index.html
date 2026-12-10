@@ -1418,11 +1418,13 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
 
             // ------------------------------------------------------------------ 1. trazos -> segmentos y palabras
             trocear(hoja) {
-                const segs = [], cortos = [];
+                const segs = [], cortos = [], circulos = [];
                 (hoja.trazos || []).forEach(t => {
                     if (t.tipo !== 'lapiz' || !t.puntos || t.puntos.length < 2 || t.color === '#ffffff') return;
                     if (!t.id) t.id = 'k' + Math.random().toString(36).slice(2, 9);
                     const col = this.colorDe(t.color), bb = this.bbox(t.puntos), L = this.largo(t.puntos);
+                    const P0 = t.puntos[0], P1 = t.puntos[t.puntos.length - 1], D = Math.max(bb.w, bb.h);
+                    if (D > 18 && D < 110 && Math.min(bb.w, bb.h) > 0.55 * D && Math.hypot(P1.x - P0.x, P1.y - P0.y) < 0.35 * D && L > 2.2 * D && L < 4.6 * D) { circulos.push(bb); return; }
                     if (Math.max(bb.w, bb.h) < 42 || (L > 0 && Math.max(bb.w, bb.h) < 60 && L > 3.2 * Math.max(bb.w, bb.h))) { cortos.push({ t, col, bb }); return; }
                     const simp = this.dp(t.puntos, Math.max(5, 0.035 * L));
                     let usados = 0;
@@ -1432,7 +1434,9 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     }
                     if (usados < 0.5 * L && Math.max(bb.w, bb.h) < 70) cortos.push({ t, col, bb });   // garabato: probablemente letra
                 });
-                return { segs, cortos };
+                // lo escrito dentro de un círculo es la letra de la estancia: no es una cota
+                const fuera = cortos.filter(c => !circulos.some(b => c.bb.x0 >= b.x0 - 4 && c.bb.x1 <= b.x1 + 4 && c.bb.y0 >= b.y0 - 4 && c.bb.y1 <= b.y1 + 4));
+                return { segs, cortos: fuera, circulos };
             },
             palabras(cortos, hoja) {
                 const n = cortos.length, padre = cortos.map((_, i) => i);
@@ -1443,7 +1447,11 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const h = Math.max(A.bb.h, B.bb.h, 12);
                     const gx = Math.max(0, Math.max(A.bb.x0, B.bb.x0) - Math.min(A.bb.x1, B.bb.x1));
                     const gy = Math.max(0, Math.max(A.bb.y0, B.bb.y0) - Math.min(A.bb.y1, B.bb.y1));
-                    if (gx < h * 0.7 && gy < h * 0.35) padre[raiz(i)] = raiz(j);
+                    if (gx < h * 0.7 && gy < h * 0.35) { padre[raiz(i)] = raiz(j); continue; }
+                    // escrito en vertical (cotas giradas junto a paredes verticales)
+                    const w = Math.max(A.bb.w, B.bb.w, 12);
+                    const solX = Math.min(A.bb.x1, B.bb.x1) - Math.max(A.bb.x0, B.bb.x0);
+                    if (solX > 0.3 * Math.min(A.bb.w, B.bb.w, w) && gy < w * 0.7 && gx === 0) padre[raiz(i)] = raiz(j);
                 }
                 const grupos = {};
                 cortos.forEach((c, i) => (grupos[raiz(i)] = grupos[raiz(i)] || []).push(c));
@@ -1452,7 +1460,16 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const pts = [].concat(...g.map(c => c.t.puntos)), bb = this.bbox(pts);
                     const key = g.map(c => c.t.id).sort().join('|');
                     let r = { texto: '', chars: [] };
-                    try { r = LETRAS.leer(g.map(c => c.t.puntos.map(p => [p.x, p.y]))); } catch (e) { console.warn(e); }
+                    try {
+                        const base = g.map(c => c.t.puntos.map(p => [p.x, p.y]));
+                        const media = rr => rr.chars.length ? rr.chars.reduce((a, c) => a + (c.d || 0), 0) / rr.chars.length * (/^\d+(,\d+)?(x\d+(,\d+)?)?$/.test(rr.texto) ? 1 : 1.6) : 1e9;
+                        r = LETRAS.leer(base);
+                        if (bb.h > 1.5 * bb.w && g.length > 1) {   // vertical: prueba girada a un lado y al otro
+                            [base.map(t => t.map(([x, y]) => [-y, x])), base.map(t => t.map(([x, y]) => [y, -x]))].forEach(rot => {
+                                const r2 = LETRAS.leer(rot); if (media(r2) < media(r)) { r2.girado = true; r = r2; }
+                            });
+                        }
+                    } catch (e) { console.warn(e); }
                     const corregido = lect[key];
                     return { key, col: g[0].col, bb, x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2, leido: r.texto, texto: corregido != null ? corregido : r.texto, corregido: corregido != null, chars: r.chars, trazos: g.map(c => c.t) };
                 }).filter(w => w.bb.w + w.bb.h > 6);
@@ -1638,7 +1655,12 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 const limpios = this.limpiar(segs.filter(s => s.col !== 'verde'));
                 const verdes = segs.filter(s => s.col === 'verde');
                 const tramos = this.partir(limpios);
-                const pal = this.palabras(cortos, hoja);
+                const rayita = c => {
+                    const pts = c.t.puntos, L = this.largo(pts), ch = Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y);
+                    if (L > 26 || L > 1.35 * ch + 3) return false;
+                    return limpios.some(q => pts.some(p => { const r = this.proy(p, q.a, q.b); return r.d < 4 && r.t > -0.02 && r.t < 1.02; }));
+                };
+                const pal = this.palabras(cortos.filter(c => c.col === 'verde' || !rayita(c)), hoja);
                 const viejos = (hoja.trazos || []).filter(t => t.auto);
                 const id = () => 'a' + Math.random().toString(36).slice(2, 9);
                 const muros = tramos.map(s => ({ id: id(), tipo: 'muro', auto: true, clase: this.CLASE[s.col] || 'interior', x1: s.a.x, y1: s.a.y, x2: s.b.x, y2: s.b.y, longitud: null, padre: s.padre }));
@@ -1649,6 +1671,16 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (v && v.claseManual) { m.clase = v.claseManual; m.claseManual = v.claseManual; }
                 });
                 const caras = this.caras(tramos);
+                if (caras.length) {
+                    const cuenta = new Array(tramos.length).fill(0);
+                    caras.forEach(c => new Set(c.tramos).forEach(k => cuenta[k]++));
+                    muros.forEach((m, k) => {
+                        if (m.claseManual) return;
+                        const col = tramos[k].col;
+                        if (cuenta[k] >= 2) m.clase = 'interior';
+                        else if (cuenta[k] === 1) m.clase = col === 'rojo' ? 'fachada' : 'medianera';
+                    });
+                }
                 const restr = [], usos = {};
                 const largoM = m => Math.hypot(m.x2 - m.x1, m.y2 - m.y1);
                 const huecos = [];
@@ -3738,9 +3770,9 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 trazos.forEach(t => {
                     if (t.tipo !== 'estancia') return;
                     if (t.auto && !verI) return;
-                    const nom = t.nombre ? String(t.nombre).toUpperCase() : (t.auto ? 'Toca para nombrar' : '¿estancia?');
+                    const nom = t.nombre ? String(t.nombre).toUpperCase() : (t.auto ? '?' : '¿estancia?');
                     const sup = t.sup > 0 ? this.fmtM(t.sup) + ' m²' : (t.supCalc > 0 ? '≈ ' + this.fmtM(t.supCalc) + ' m²' : '');
-                    ctx.font = '700 12px -apple-system, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                    ctx.font = (t.auto ? '700 10.5px' : '700 12px') + ' -apple-system, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
                     const w = Math.max(ctx.measureText(nom).width, sup ? ctx.measureText(sup).width : 0) + 12, hh = sup ? 32 : 20;
                     ctx.fillStyle = t.nombre ? 'rgba(236,253,245,0.95)' : 'rgba(254,226,226,0.95)'; ctx.strokeStyle = t.nombre ? '#059669' : '#dc2626'; ctx.lineWidth = 1.2;
                     ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(t.x - w / 2, t.y - hh / 2, w, hh, 7); else ctx.rect(t.x - w / 2, t.y - hh / 2, w, hh); ctx.fill(); ctx.stroke();
@@ -3754,7 +3786,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         if (!verI || !(t.longitud > 0)) return;
                         const { nx, ny } = this.normalExterior(t, hoja);
                         if (t.cotaDirecta) return;   // la cota escrita ya se ve en su etiqueta de lectura
-                        this.etiqueta(ctx, '≈' + this.fmtM(t.longitud), (t.x1 + t.x2) / 2, (t.y1 + t.y2) / 2, '#64748b', 'rgba(248,250,252,0.85)', nx, ny);
+                        ctx.font = '600 10px -apple-system, sans-serif'; ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                        ctx.fillText('≈' + this.fmtM(t.longitud), (t.x1 + t.x2) / 2 - nx * 9, (t.y1 + t.y2) / 2 - ny * 9);
                     } else if (t.tipo === 'muro') {
                         const { nx, ny } = this.normalExterior(t, hoja);
                         const mx = (t.x1 + t.x2) / 2, my = (t.y1 + t.y2) / 2;
@@ -3781,11 +3814,11 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     else txt = (t || '?') + ' ?';
                     if (w.corregido) txt = '✓ ' + txt;
                     if (w.destino) { ctx.save(); ctx.strokeStyle = ok ? '#059669' : '#d97706'; ctx.setLineDash([2, 3]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(w.x, w.y); ctx.lineTo(w.destino.x, w.destino.y); ctx.stroke(); ctx.restore(); }
-                    ctx.font = '700 12px -apple-system, sans-serif';
-                    const ww = ctx.measureText(txt).width + 10, x = w.bb.x1 + 4, y = w.bb.y1 + 4;
-                    ctx.fillStyle = ok ? 'rgba(209,250,229,0.95)' : 'rgba(254,243,199,0.97)'; ctx.strokeStyle = ok ? '#059669' : '#d97706'; ctx.lineWidth = 1;
-                    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, ww, 18, 6); else ctx.rect(x, y, ww, 18); ctx.fill(); ctx.stroke();
-                    ctx.fillStyle = ok ? '#065f46' : '#92400e'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x + 5, y + 9.5);
+                    ctx.font = '700 10.5px -apple-system, sans-serif';
+                    const ww = ctx.measureText(txt).width + 8, x = w.bb.x1 + 2, y = w.bb.y1 + 1;
+                    ctx.fillStyle = ok ? 'rgba(209,250,229,0.92)' : 'rgba(254,243,199,0.97)'; ctx.strokeStyle = ok ? '#059669' : '#d97706'; ctx.lineWidth = 1;
+                    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, ww, 15, 5); else ctx.rect(x, y, ww, 15); ctx.fill(); ctx.stroke();
+                    ctx.fillStyle = ok ? '#065f46' : '#92400e'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x + 4, y + 8);
                 });
                 if (trazos.some(t => t.tipo === 'muro') || hoja.norte) this.dibujarNorte(ctx, hoja.norte || 0, (anchoCss || 600) - 38, 44);
             }
