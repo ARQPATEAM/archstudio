@@ -1508,6 +1508,24 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 }).filter(w => w.bb.w + w.bb.h > 6);
             },
 
+            // lado completo de una estancia que contiene el tramo m (tramos seguidos en línea recta)
+            ladoEstancia(poly, m) {
+                const n = poly.length; if (n < 3) return null;
+                const cerca = (p, x, y) => Math.hypot(p.x - x, p.y - y) < 4;
+                let i = -1;
+                for (let k = 0; k < n; k++) {
+                    const a = poly[k], b = poly[(k + 1) % n];
+                    if ((cerca(a, m.x1, m.y1) && cerca(b, m.x2, m.y2)) || (cerca(a, m.x2, m.y2) && cerca(b, m.x1, m.y1))) { i = k; break; }
+                }
+                if (i < 0) return null;
+                const ang = k => { const a = poly[k % n], b = poly[(k + 1) % n]; return Math.atan2(b.y - a.y, b.x - a.x); };
+                const par = (k) => { let d = Math.abs(ang(k) - ang(i)) % (2 * Math.PI); if (d > Math.PI) d = 2 * Math.PI - d; return d < 0.14; };
+                let ini = i, fin = i, cnt = 1;
+                while (cnt < n && par((ini - 1 + n) % n)) { ini = (ini - 1 + n) % n; cnt++; }
+                while (cnt < n && par((fin + 1) % n)) { fin = (fin + 1) % n; cnt++; }
+                return { a: poly[ini], b: poly[(fin + 1) % n], n: cnt };
+            },
+
             // ------------------------------------------------------------------ 2. limpiar segmentos (ángulos, esquinas, uniones)
             limpiar(segs, huecosLinea) {
                 const TOL = 18;
@@ -1784,6 +1802,17 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     });
                     if (best && !(cara && t.includes(',') && best.r.d > 30)) {
                         const v = this.valorLong(num[0]);
+                        // cota escrita dentro de una estancia: mide el lado entero de la estancia (de esquina a esquina),
+                        // aunque otras paredes lo partan en varios tramos
+                        if (cara) {
+                            const lado = this.ladoEstancia(cara.poly, best.m);
+                            if (lado && lado.n > 1) {
+                                const L = Math.hypot(lado.b.x - lado.a.x, lado.b.y - lado.a.y);
+                                restr.push({ p1: lado.a, p2: lado.b, d: { x: (lado.b.x - lado.a.x) / L, y: (lado.b.y - lado.a.y) / L }, valor: v, palabra: w });
+                                w.uso = 'cota'; w.destino = { x: best.r.x, y: best.r.y };
+                                return;
+                            }
+                        }
                         // si la cota está a mitad de una línea larga formada por varios tramos, mide la línea entera
                         const hermanos = muros.filter(m => m.padre === best.m.padre);
                         const total = hermanos.reduce((s, m) => s + largoM(m), 0);
@@ -1831,7 +1860,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const p = circ ? { x: circ.x, y: circ.y + (circ.y1 - circ.y0) / 2 + 14 } : this.centro(c.poly);
                     const v = viejasE.find(e => this.dentro(e, c.poly));
                     const nombreAuto = circ ? nombreDe(circ.letra) : '';
-                    return { id: v && v.auto ? v.id : id(), tipo: 'estancia', auto: true, x: Math.round(p.x), y: Math.round(p.y), nombre: v && v.nombreManual ? v.nombre : (nombreAuto || (v ? v.nombre || '' : '')), nombreManual: !!(v && v.nombreManual), inicial: circ ? circ.letra : null, circulo: circ ? { key: circ.key, x: circ.x1 + 2, y: circ.y1 - 6 } : null, sup: c.supEscrita || (v && (v.supManual || (!v.auto && v.sup))) || null, supManual: v && v.supManual || null, poly: c.poly.map(q => [q.x, q.y]), tramos: c.tramos.map(k => muros[k] && muros[k].id) };
+                    return { id: v && v.auto ? v.id : id(), tipo: 'estancia', auto: true, x: Math.round(p.x), y: Math.round(p.y), nombre: v && v.nombreManual ? v.nombre : (nombreAuto || (v ? v.nombre || '' : '')), nombreManual: !!(v && v.nombreManual), inicial: circ ? circ.letra : null, circulo: circ ? { key: circ.key, x: circ.x1 + 2, y: circ.y1 - 6 } : null, sup: c.supEscrita || (v && (v.supManual || (!v.auto && v.sup))) || null, supManual: v && v.supManual || null, sinLista: !!(v && v.sinLista), sinMuebles: !!(v && v.sinMuebles), poly: c.poly.map(q => [q.x, q.y]), tramos: c.tramos.map(k => muros[k] && muros[k].id) };
                 });
                 // puertas reconocidas
                 dp.puertas.forEach(d => {
@@ -3355,7 +3384,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             }
 
             esDormitorio(est) {
-                return /dormitorio|habitaci[oó]n|hab\.?|suite/i.test((est && est.nombre) || '');
+                return /dormitorio|habitaci[oó]|hab\.?|suite/i.test((est && est.nombre) || '');
             }
 
 
@@ -3462,6 +3491,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     return `
                         <div class="bg-white p-2.5 rounded-2xl border ${esHab ? 'border-emerald-300/80' : 'border-slate-200'} space-y-2 shadow-sm">
                             <div class="flex items-center gap-1.5">
+                                ${est.plano ? '<span title="Sale del plano dibujado" class="shrink-0 text-emerald-600"><i data-lucide="ruler" class="w-4 h-4"></i></span>' : ''}
                                 <input type="text" value="${est.nombre}" oninput="app.editarEstancia(${i}, 'nombre', this.value)" class="w-full min-w-0 font-medium">
                                 <input type="number" inputmode="decimal" step="0.01" value="${est.m2}" oninput="app.editarEstancia(${i}, 'm2', parseFloat(this.value)||0)" title="Superficie (m²)" class="!w-[92px] shrink-0 mono font-bold text-right text-emerald-700">
                                 <button type="button" onclick="app.dictarEstanciaExistente(${i}, this)" class="bg-slate-50 border border-slate-200 hover:bg-emerald-50 text-slate-600" title="Dictar nombre y m²"><i data-lucide="mic" class="w-4 h-4"></i></button>
@@ -3498,6 +3528,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 if (!v) return;
                 const antesEsHab = this.esDormitorio(v.estancias[idx]);
                 v.estancias[idx][campo] = val;
+                const ep = this.estanciaDelPlano(v.estancias[idx]);   // si viene del plano, el cambio se guarda también en el plano
+                if (ep) { if (campo === 'nombre') { ep.nombre = String(val || '').toUpperCase().trim(); ep.nombreManual = !!ep.nombre; } if (campo === 'm2') { ep.sup = val > 0 ? val : null; ep.supManual = ep.sup; } }
                 const ahoraEsHab = this.esDormitorio(v.estancias[idx]);
                 this.guardar();
                 if (campo === 'nombre' && antesEsHab !== ahoraEsHab) {
@@ -3526,6 +3558,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             eliminarEstancia(idx) {
                 const v = this.getActual();
                 if (!v) return;
+                const ep = this.estanciaDelPlano(v.estancias[idx]); if (ep) ep.sinLista = true;   // no vuelve a aparecer
                 v.estancias.splice(idx, 1);
                 this.guardar();
                 this.renderEstancias();
@@ -3577,10 +3610,10 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 const divDetalle = document.getElementById('detalleDormitoriosCH');
                 if (divDetalle) divDetalle.innerHTML = detalleDorms.join('');
 
-                const estar = v.estancias.find(e => /sal[oó]n|estar|comedor/i.test(e.nombre));
-                const tieneCocinaIntegrada = estar ? /cocina|office/i.test(estar.nombre) : false;
+                const estar = v.estancias.find(e => /sal[oó]n|estar|comedor|sala|menjador/i.test(e.nombre));
+                const tieneCocinaIntegrada = estar ? /cocina|office|cuina/i.test(estar.nombre) : false;
                 const reqEstar = estar ? (tieneCocinaIntegrada ? reglas.estarCocinaMin : reglas.estarMin) : reglas.estarMin;
-                const tieneBano = v.estancias.some(e => /ba[ñn]o|aseo|ducha/i.test(e.nombre));
+                const tieneBano = v.estancias.some(e => /ba[ñn]o|aseo|ducha|bany|lavabo/i.test(e.nombre));
                 const tieneCocina = tieneCocinaIntegrada || v.estancias.some(e => /cocina|office/i.test(e.nombre));
                 const alturaActual = parseFloat((v.cee && v.cee.altura) || (document.getElementById('cee_altura') && document.getElementById('cee_altura').value)) || 0;
                 const ventActual = String((v.cee && v.cee.ventilacion) || '').trim();
@@ -3866,6 +3899,37 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 }
                 t.puntos = out; t.recto = true;
             }
+            // Lista de estancias de la ficha: las del plano se ponen y actualizan solas; las añadidas a mano se respetan
+            sincronizarEstanciasPlano(hoja) {
+                const v = this.getActual(); if (!v || !hoja) return;
+                v.estancias = v.estancias || [];
+                const previas = {}; v.estancias.forEach(x => { if (x.plano) previas[x.plano.hoja + ':' + x.plano.id] = x; });
+                const nuevas = [];
+                (hoja.trazos || []).filter(t => t.tipo === 'estancia' && !t.sinLista).forEach(e => {
+                    const m2 = +(e.sup > 0 ? e.sup : e.supCalc > 0 ? e.supCalc : 0);
+                    if (!e.nombre && m2 < 0.5) return;
+                    const ant = previas[hoja.id + ':' + e.id] || {};
+                    nuevas.push(Object.assign({}, ant, { id: ant.id || Date.now() + nuevas.length, nombre: e.nombre || 'Estancia sin nombre', tipo: ant.tipo || 'Habitación', m2: Math.round(m2 * 100) / 100, plano: { hoja: hoja.id, id: e.id } }));
+                });
+                let resto = v.estancias.filter(x => !(x.plano && x.plano.hoja === hoja.id));
+                // la primera vez, quita las estancias de ejemplo de la ficha nueva (si no se han tocado)
+                if (nuevas.length && !v.estancias.some(x => x.plano)) {
+                    const ejemplo = { 1: ['Salón - Comedor', 20], 2: ['Cocina', 7], 3: ['Dormitorio 1', 10], 4: ['Baño', 4] };
+                    resto = resto.filter(x => !(ejemplo[x.id] && ejemplo[x.id][0] === x.nombre && +x.m2 === ejemplo[x.id][1]));
+                }
+                const antes = JSON.stringify(v.estancias);
+                v.estancias = nuevas.concat(resto);
+                if (JSON.stringify(v.estancias) !== antes) {
+                    const act = document.activeElement;   // no repintar la lista mientras escribes en ella
+                    if (!(act && act.closest && act.closest('#listaEstanciasLateral'))) this.renderEstancias();
+                    else this.recalcularHabitabilidad();
+                }
+            }
+            estanciaDelPlano(x) {
+                const v = this.getActual(); if (!v || !x || !x.plano) return null;
+                const hoja = (v.hojasPlano || []).find(h => h.id === x.plano.hoja) || this.getHojaActiva();
+                return hoja && (hoja.trazos || []).find(t => t.id === x.plano.id);
+            }
             // Interpreta el dibujo un momento después de dejar de escribir
             programarInterpretacion(inmediata) {
                 clearTimeout(this._interpT);
@@ -3873,6 +3937,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const hoja = this.getHojaActiva();
                     if (!hoja || this.dibujando) return;
                     try { CROQUIS.interpretar(this, hoja); } catch (err) { console.error('interpretar', err); }
+                    try { this.sincronizarEstanciasPlano(hoja); } catch (err) { console.error('estancias', err); }
                     if (this._sel && !hoja.trazos.some(t => t.id === this._sel)) this._sel = null;
                     this.guardar(); this.redibujarCanvas(); this.renderInspectorPlano();
                 };
