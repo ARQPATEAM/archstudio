@@ -207,17 +207,19 @@ return{createIcons:function(){document.querySelectorAll('i[data-lucide]').forEac
             .print-page-plano {
                 page-break-before: always;
                 break-before: page;
-                width: 100%;
-                height: 265mm;
-                display: flex !important;
-                flex-direction: column;
-                justify-content: space-between;
+                width: 190mm;
+                height: 270mm;
+                display: block !important;
                 box-sizing: border-box;
-                padding: 4mm;
+                padding: 0 !important;
+                margin: 0 !important;
+                border: none !important;
             }
+            .print-page-plano .plano-cab { display: none !important; }
+            .print-page-plano .plano-caja { border: none !important; padding: 0 !important; border-radius: 0 !important; }
             .print-page-plano img {
-                width: 100% !important;
-                height: 245mm !important;
+                width: 190mm !important;
+                height: 270mm !important; display: block !important;
                 max-height: none !important;
                 object-fit: contain !important;
             }
@@ -4266,7 +4268,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, ww, 15, 5); else ctx.rect(x, y, ww, 15); ctx.fill(); ctx.stroke();
                     ctx.fillStyle = ok ? '#065f46' : '#92400e'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x + 4, y + 8);
                 });
-                if (trazos.some(t => t.tipo === 'muro') || hoja.norte) this.dibujarNorte(ctx, hoja.norte || 0, (anchoCss || 600) - 38, 44);
+                if (!this._sinNorte && (trazos.some(t => t.tipo === 'muro') || hoja.norte)) this.dibujarNorte(ctx, hoja.norte || 0, (anchoCss || 600) - 38, 44);
             }
 
             redibujarCanvas() {
@@ -4682,27 +4684,52 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             }
 
             // === INFORME MULTI-PLANTA 100 PPP ===
-            generarPlano100pppDataUrl(hoja) {
-                const srcCanvas = document.getElementById('croquisCanvas');
-                const outCanvas = document.createElement('canvas');
-                outCanvas.width = 827;
-                outCanvas.height = 1169;
-                const ctx = outCanvas.getContext('2d');
-                ctx.fillStyle = '#FFFFFF';
-                ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
-
-                const srcW = this._cssW || ((srcCanvas && srcCanvas.width) ? srcCanvas.width / (this._dpr || 1) : 600);
-                const srcH = this._cssH || ((srcCanvas && srcCanvas.height) ? srcCanvas.height / (this._dpr || 1) : 460);
-                const scale = Math.min((outCanvas.width - 40) / srcW, (outCanvas.height - 40) / srcH);
-                const offsetX = (outCanvas.width - srcW * scale) / 2;
-                const offsetY = (outCanvas.height - srcH * scale) / 2;
-
-                ctx.save();
-                ctx.translate(offsetX, offsetY);
-                ctx.scale(scale, scale);
-                this.dibujarTrazosEnContexto(ctx, hoja.trazos, hoja, srcW);
-                ctx.restore();
-                return outCanvas.toDataURL('image/png');
+            generarPlano100pppDataUrl(hoja, v) {
+                // A4 a 150 ppp. La impresión deja 1 cm de margen de página; aquí se añade 1 cm más: 2 cm en total
+                const PX = 150 / 25.4, W = Math.round(190 * PX), H = Math.round(276 * PX), M = Math.round(10 * PX);
+                const out = document.createElement('canvas'); out.width = W; out.height = H;
+                const ctx = out.getContext('2d');
+                ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H);
+                // caja del dibujo (solo lo dibujado a mano y lo puesto a mano)
+                let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+                const ext = (x, y) => { if (isFinite(x) && isFinite(y)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } };
+                (hoja.trazos || []).forEach(t => {
+                    if (t.puntos) t.puntos.forEach(p => ext(p.x, p.y));
+                    else if (t.tipo === 'muro' && !t.auto) { ext(t.x1, t.y1); ext(t.x2, t.y2); }
+                    else if (t.tipo === 'estancia' && !t.auto) ext(t.x, t.y);
+                });
+                const cabH = Math.round(9 * PX);
+                // cabecera pequeña dentro del margen superior
+                ctx.fillStyle = '#0f172a'; ctx.font = `bold ${Math.round(3.4 * PX)}px Helvetica, Arial, sans-serif`; ctx.textBaseline = 'top';
+                ctx.fillText(`${(hoja.nombre || 'Planta').toUpperCase()}`, M, M);
+                ctx.fillStyle = '#64748b'; ctx.font = `${Math.round(2.8 * PX)}px Helvetica, Arial, sans-serif`; ctx.textAlign = 'right';
+                ctx.fillText(`${v ? v.id : ''}${v && v.direccion ? ' · ' + v.direccion : ''}`, W - M, M + Math.round(0.4 * PX));
+                ctx.textAlign = 'left';
+                ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(M, M + cabH - 8); ctx.lineTo(W - M, M + cabH - 8); ctx.stroke();
+                if (x1 <= x0 || y1 <= y0) return out.toDataURL('image/png');
+                const pad = 14, bw = x1 - x0 + 2 * pad, bh = y1 - y0 + 2 * pad;
+                const aw = W - 2 * M, ah = H - 2 * M - cabH;
+                const s = Math.min(aw / bw, ah / bh);
+                const ox = M + (aw - bw * s) / 2, oy = M + cabH + (ah - bh * s) / 2;
+                // al ampliar, las líneas y los textos no engordan en proporción
+                const proto = Object.getPrototypeOf(ctx);
+                const dLW = Object.getOwnPropertyDescriptor(proto, 'lineWidth'), dF = Object.getOwnPropertyDescriptor(proto, 'font');
+                const mL = Math.min(1, 1.6 / s), mF = Math.min(1, 2.1 / s);   // grosor y letra finales ≈ 1,6× y 2,1× los de pantalla
+                Object.defineProperty(ctx, 'lineWidth', { configurable: true, get() { return dLW.get.call(ctx); }, set(val) { dLW.set.call(ctx, val * mL); } });
+                Object.defineProperty(ctx, 'font', { configurable: true, get() { return dF.get.call(ctx); }, set(val) { dF.set.call(ctx, String(val).replace(/([\d.]+)px/, (m, n) => (parseFloat(n) * mF) + 'px')); } });
+                const antes = this.verInterp; this.verInterp = false; this._sinNorte = true;
+                try {
+                    ctx.save(); ctx.translate(ox - (x0 - pad) * s, oy - (y0 - pad) * s); ctx.scale(s, s);
+                    this.dibujarTrazosEnContexto(ctx, hoja.trazos, hoja, x1 + pad);
+                    ctx.restore();
+                } finally { this.verInterp = antes; this._sinNorte = false; delete ctx.lineWidth; delete ctx.font; }
+                // norte en la esquina inferior derecha
+                const r = 7 * PX, cx = W - M - r - 4, cy = H - M - r - 4, a = (hoja.norte || 0) * Math.PI / 180;
+                ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(a) * r, cy - Math.cos(a) * r); ctx.stroke();
+                ctx.fillStyle = '#0f172a'; ctx.font = `bold ${Math.round(3.4 * PX)}px Helvetica, Arial, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText('N', cx + Math.sin(a) * (r + 3.2 * PX), cy - Math.cos(a) * (r + 3.2 * PX));
+                return out.toDataURL('image/png');
             }
 
             generarInforme() {
@@ -4736,14 +4763,14 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
 
                 const planosContainer = document.getElementById('rep_planos_container');
                 planosContainer.innerHTML = v.hojasPlano.map((hoja, i) => {
-                    const img100ppp = this.generarPlano100pppDataUrl(hoja);
+                    const img100ppp = this.generarPlano100pppDataUrl(hoja, v);
                     return `
                         <div class="print-page-plano space-y-2 pt-2">
-                            <div class="flex justify-between items-center border-b border-slate-300 pb-1">
-                                <h4 class="font-bold text-slate-900 text-xs uppercase tracking-wider">4.${i + 1}. Croquis: ${hoja.nombre} (100 ppp)</h4>
+                            <div class="plano-cab flex justify-between items-center border-b border-slate-300 pb-1">
+                                <h4 class="font-bold text-slate-900 text-xs uppercase tracking-wider">4.${i + 1}. Croquis: ${hoja.nombre}</h4>
                                 <span class="text-[11px] mono text-slate-500">${v.id} • ${v.direccion || ''}</span>
                             </div>
-                            <div class="border border-slate-300 rounded-xl p-2 bg-white flex-grow flex items-center justify-center">
+                            <div class="plano-caja border border-slate-300 rounded-xl p-2 bg-white flex-grow flex items-center justify-center">
                                 <img src="${img100ppp}" class="w-full max-h-[680px] object-contain">
                             </div>
                         </div>
@@ -4919,7 +4946,7 @@ Dictamen Amianto (Ley 08/2026): ${this.getTextoDictamenAmianto(v.amianto.dictame
 Observaciones: ${v.amianto.obs}
 `;
                 this.generarInforme();
-                const informeHtml = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Informe ${v.id}</title><style>${(document.getElementById('tw-css') || {}).textContent || ''}</style><style>@page{size:A4 portrait;margin:10mm;}.print-page-plano{page-break-before:always;width:100%;height:265mm;display:flex;flex-direction:column;}.print-page-plano img{width:100%;height:245mm;object-fit:contain;}</style></head><body class="p-6 bg-white">${document.getElementById('tab-informe').innerHTML}</body></html>`;
+                const informeHtml = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Informe ${v.id}</title><style>${(document.getElementById('tw-css') || {}).textContent || ''}</style><style>@page{size:A4 portrait;margin:10mm;}.print-page-plano{page-break-before:always;break-before:page;width:190mm;height:270mm;display:block;padding:0;margin:0;border:none}.print-page-plano .plano-cab{display:none}.print-page-plano .plano-caja{border:none;padding:0}.print-page-plano img{display:block;width:190mm;height:270mm;max-height:none;object-fit:contain;}</style></head><body class="p-6 bg-white">${document.getElementById('tab-informe').innerHTML}</body></html>`;
                 const wordBlob = await this.generarWordAmiantoBlob(v);
                 const wordFilename = this.getNombreArchivoWordAmianto(v);
 
