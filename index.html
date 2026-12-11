@@ -5262,9 +5262,23 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v24</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
-            window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+                    const buscar = () => reg.update().catch(() => {});
+                    buscar(); setInterval(buscar, 30 * 60 * 1000);
+                    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') buscar(); });
+                }).catch(() => {});
+                let recargado = false;
+                navigator.serviceWorker.addEventListener('controllerchange', () => {
+                    if (recargado || !window._swHabiaControl) return; recargado = true;
+                    const a = document.activeElement; if (a && /INPUT|TEXTAREA/.test(a.tagName)) return;
+                    location.reload();
+                });
+                window._swHabiaControl = !!navigator.serviceWorker.controller;
+            });
         }
     </script>
 </body>
