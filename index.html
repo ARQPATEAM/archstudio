@@ -363,7 +363,7 @@ return{createIcons:function(){document.querySelectorAll('i[data-lucide]').forEac
                             <div>
                                 <label class="block font-semibold text-slate-700 mb-1">Propietario / Razón Social</label>
                                 <div class="flex gap-1.5">
-                                    <input type="text" id="f_cliente" oninput="app.actualizarCampo('cliente', this.value)" class="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500">
+                                    <input type="text" id="f_cliente" placeholder="Nombre y apellidos" oninput="app.actualizarCampo('cliente', this.value)" class="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500">
                                     <button type="button" onclick="app.dictar('f_cliente', 'cliente', this)" class="px-3 bg-slate-50 border border-slate-200 hover:bg-emerald-50 text-slate-700 rounded-xl"><i data-lucide="mic" class="w-4 h-4"></i></button>
                                 </div>
                             </div>
@@ -1325,8 +1325,25 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 return this._base.filter(t => !(cuenta[t.c] >= 3)).concat(apr);
             },
             aprendidas() {
-                if (!this._apr) { try { this._apr = JSON.parse(localStorage.getItem(this.CLAVE) || '[]').map(t => ({ c: t.c, ...this.nube(t.tr), propia: true })); } catch (e) { this._apr = []; } }
+                if (!this._apr) {
+                    try { this._apr = JSON.parse(localStorage.getItem(this.CLAVE) || '[]').map(t => ({ c: t.c, ...this.nube(t.tr), propia: true })); } catch (e) { this._apr = []; }
+                    this._apr = this.depurar(this._apr);
+                }
                 return this._apr;
+            },
+            // quita ejemplos mal aprendidos: los que se parecen mucho más a otro carácter que a los suyos
+            depurar(lista) {
+                if (lista.length < 8) return lista;
+                return lista.filter((a, i) => {
+                    let mismo = 1e9, otro = 1e9;
+                    lista.forEach((b, j) => {
+                        if (i === j) return;
+                        const d = this.distNube(a.pts, b.pts);
+                        if (b.c === a.c) mismo = Math.min(mismo, d); else otro = Math.min(otro, d);
+                    });
+                    const nMismo = lista.filter(b => b.c === a.c).length;
+                    return nMismo < 3 || mismo <= 1.3 * otro;
+                });
             },
             aprender(c, trazos) {
                 let lista = []; try { lista = JSON.parse(localStorage.getItem(this.CLAVE) || '[]'); } catch (e) {}
@@ -1399,9 +1416,9 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 if (pts.length < 3) return pts.slice();
                 const a = pts[0], b = pts[pts.length - 1];
                 let md = -1, mi = 0;
-                const L = Math.hypot(b.x - a.x, b.y - a.y) || 1e-9;
+                const L = Math.hypot(b.x - a.x, b.y - a.y);
                 for (let i = 1; i < pts.length - 1; i++) {
-                    const d = Math.abs((b.x - a.x) * (a.y - pts[i].y) - (a.x - pts[i].x) * (b.y - a.y)) / L;
+                    const d = L < 1e-6 ? Math.hypot(pts[i].x - a.x, pts[i].y - a.y) : Math.abs((b.x - a.x) * (a.y - pts[i].y) - (a.x - pts[i].x) * (b.y - a.y)) / L;
                     if (d > md) { md = d; mi = i; }
                 }
                 if (md <= tol) return [a, b];
@@ -1460,7 +1477,16 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         b.letra = r.chars.map((c, i) => i === 0 ? c.c : (LETRAS.caracter(c.t, ['P', '1', '2', '3', '4', '5', '6', '7', '8', '9']) || {}).c || '').join('');
                     } catch (e) { console.warn(e); }
                 });
-                return { segs, cortos: fuera, circulos };
+                // una raya recta y corta que arranca en una pared no es un número: es una hoja de puerta o un trozo de pared
+                const quedan = [];
+                fuera.forEach(c => {
+                    const P = c.t.puntos, a = P[0], b = P[P.length - 1], ch = Math.hypot(b.x - a.x, b.y - a.y), L = this.largo(P);
+                    const recta = ch >= 18 && L < 1.15 * ch + 2;
+                    const toca = recta && segs.some(q => [a, b].some(e => { const r = this.proy(e, q.a, q.b); return r.d < 6 && r.t > -0.05 && r.t < 1.05; }));
+                    if (toca && c.col !== 'verde') segs.push({ a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, col: c.col, src: c.t.id, corta: true });
+                    else quedan.push(c);
+                });
+                return { segs, cortos: quedan, circulos };
             },
             palabras(cortos, hoja, lineas) {
                 const n = cortos.length, padre = cortos.map((_, i) => i);
@@ -1471,7 +1497,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const h = Math.max(A.bb.h, B.bb.h, 12);
                     const gx = Math.max(0, Math.max(A.bb.x0, B.bb.x0) - Math.min(A.bb.x1, B.bb.x1));
                     const gy = Math.max(0, Math.max(A.bb.y0, B.bb.y0) - Math.min(A.bb.y1, B.bb.y1));
-                    if (gx < h * 0.7 && gy < h * 0.35) { padre[raiz(i)] = raiz(j); continue; }
+                    if (gx < h * 0.95 && gy < h * 0.35) { padre[raiz(i)] = raiz(j); continue; }
                     // escrito en vertical (cotas giradas junto a paredes verticales)
                     const w = Math.max(A.bb.w, B.bb.w, 12);
                     const solX = Math.min(A.bb.x1, B.bb.x1) - Math.max(A.bb.x0, B.bb.x0);
@@ -1505,7 +1531,11 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     } catch (e) { console.warn(e); }
                     const corregido = lect[key];
                     return { key, col: g[0].col, bb, x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2, leido: r.texto, texto: corregido != null ? corregido : r.texto, corregido: corregido != null, girado: !!r.girado, chars: r.chars, trazos: g.map(c => c.t) };
-                }).filter(w => w.bb.w + w.bb.h > 6);
+                }).filter(w => w.bb.w + w.bb.h > 6).filter((w, _, todas) => {
+                    // tamaño de letra = el lado corto de la palabra (sirve igual para palabras en horizontal y en vertical)
+                    const hs = todas.map(o => Math.min(o.bb.w, o.bb.h)).sort((a, b) => a - b), med = hs[Math.floor(hs.length / 2)] || 0;
+                    return w.corregido || Math.max(w.bb.w, w.bb.h) >= 0.6 * med || todas.length < 3;
+                });
             },
 
             // ventana en verde: ancho y alto en cm, separados por x, punto, coma… o incluso sin nada (120210)
@@ -1700,17 +1730,17 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         if (!W || !libre(T, L)) return;
                         // arco: trazos cortos (o uno curvo) a distancia ~R de la bisagra
                         const hx0 = (T.x - H.x) / R, hy0 = (T.y - H.y) / R;
-                        const enGiro = p => { const d = Math.hypot(p.x - H.x, p.y - H.y) || 1; return Math.abs(d - R) < Math.max(7, 0.18 * R) && ((p.x - H.x) * hx0 + (p.y - H.y) * hy0) / d > -0.2; };
+                        const enGiro = p => { const d = Math.hypot(p.x - H.x, p.y - H.y) || 1; return d > Math.min(R - 7, 0.62 * R) && d < Math.max(R + 7, 1.25 * R) && ((p.x - H.x) * hx0 + (p.y - H.y) * hy0) / d > -0.2; };
                         const sobreArco = c => c.col !== 'verde' && c.t.puntos.every(enGiro);
                         const arco = cortos.filter(c => !fueraC.has(c) && sobreArco(c));
                         const largos = segs.filter(q => q !== L && !fuera.has(q) && q.col !== 'verde' && [q.a, q.b].every(enGiro) && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < R);
                         const pts = [].concat(...arco.map(c => c.t.puntos));
                         largos.forEach(q => pts.push(q.a, q.b));
-                        if (pts.length < 4 || arco.length + largos.length < 2) return;
+                        if (pts.length < 4 || (arco.length + largos.length < 2 && !arco.some(c => this.largo(c.t.puntos) > 0.5 * R))) return;
                         // el arco tiene que recorrer el giro: desde cerca de la punta de la hoja hasta cerca de la pared
                         const hx = (T.x - H.x) / R, hy = (T.y - H.y) / R;
                         const angs = pts.map(p => Math.acos(Math.max(-1, Math.min(1, ((p.x - H.x) * hx + (p.y - H.y) * hy) / (Math.hypot(p.x - H.x, p.y - H.y) || 1)))) * 180 / Math.PI);
-                        if (Math.min(...angs) > 35 || Math.max(...angs) < 55) return;
+                        if (Math.min(...angs) > 35 || Math.max(...angs) < 45) return;
                         const cajas = new Set(angs.filter(a => a <= 100).map(a => Math.min(5, Math.floor(a / 15))));
                         if (cajas.size < 3) return;
                         const u = { x: (W.q.b.x - W.q.a.x) / W.Lq, y: (W.q.b.y - W.q.a.y) / W.Lq };
@@ -1720,7 +1750,17 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         const lejos = pts.reduce((m, p) => Math.max(m, (p.x - H.x) * dir.x + (p.y - H.y) * dir.y), 0);
                         if (lejos < 0.5 * R) return;
                         fuera.add(L); arco.forEach(c => fueraC.add(c)); largos.forEach(q => fuera.add(q));
-                        const E = { x: H.x + dir.x * R, y: H.y + dir.y * R };
+                        // la rayita de inicio de la puerta marca el final del hueco (si está, manda sobre el largo de la hoja)
+                        let sE = R, mejorJ = null;
+                        cortos.forEach(c => {
+                            if (c.col === 'verde') return;
+                            const cx = (c.bb.x0 + c.bb.x1) / 2, cy = (c.bb.y0 + c.bb.y1) / 2, r = this.proy({ x: cx, y: cy }, W.q.a, W.q.b);
+                            if (r.d > 8 || Math.max(c.bb.x1 - c.bb.x0, c.bb.y1 - c.bb.y0) > 0.7 * R) return;
+                            const s = (cx - H.x) * dir.x + (cy - H.y) * dir.y;
+                            if (s > 0.4 * R && s < 1.3 * R && (!mejorJ || Math.abs(s - R) < Math.abs(mejorJ - R))) mejorJ = s;
+                        });
+                        if (mejorJ) sE = mejorJ;
+                        const E = { x: H.x + dir.x * sE, y: H.y + dir.y * sE };
                         // marca de inicio (línea corta) junto al final del hueco
                         cortos.forEach(c => { const bb = c.bb; if (c.col !== 'verde' && Math.hypot((bb.x0 + bb.x1) / 2 - E.x, (bb.y0 + bb.y1) / 2 - E.y) < Math.max(14, 0.35 * R)) fueraC.add(c); });
                         segs.forEach(q => { if (q !== L && !fuera.has(q) && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < 0.6 * R && (Math.hypot(q.a.x - E.x, q.a.y - E.y) < 0.35 * R || Math.hypot(q.b.x - E.x, q.b.y - E.y) < 0.35 * R)) fuera.add(q); });
@@ -1878,7 +1918,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 });
                 // puertas reconocidas
                 dp.puertas.forEach(d => {
-                    const C = { x: d.H.x + d.dir.x * d.R / 2, y: d.H.y + d.dir.y * d.R / 2 };
+                    const dW = Math.hypot(d.E.x - d.H.x, d.E.y - d.H.y) || d.R, C = { x: (d.H.x + d.E.x) / 2, y: (d.H.y + d.E.y) / 2 };
                     let best = null;
                     muros.forEach(m => { const r = this.proy(C, { x: m.x1, y: m.y1 }, { x: m.x2, y: m.y2 }); if (r.t >= -0.05 && r.t <= 1.05 && (!best || r.d < best.r.d)) best = { m, r }; });
                     if (!best || best.r.d > 20) return;
@@ -1889,7 +1929,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     else { const ne = app.normalExterior(m, { trazos: muros }); nb = { x: -ne.nx, y: -ne.ny }; }
                     const abre = (d.hoja.x * nb.x + d.hoja.y * nb.y) >= 0 ? 1 : -1;
                     huecos.push({ id: id(), tipo: 'hueco', auto: true, clase: 'puerta', muroId: m.id, t: Math.round(Math.max(0.02, Math.min(0.98, best.r.t)) * 1000) / 1000,
-                        ancho: null, anchoPx: d.R, alto: 2.1, bisagra: tH > best.r.t ? 1 : -1, abre, clave: 'P' + Math.round(C.x) + '_' + Math.round(C.y), px: C.x, py: C.y });
+                        ancho: null, anchoPx: dW, alto: 2.1, bisagra: tH > best.r.t ? 1 : -1, abre, clave: 'P' + Math.round(C.x) + '_' + Math.round(C.y), px: C.x, py: C.y });
                 });
                 // huecos dejados en una línea = puertas o pasos
                 huecosLinea.forEach(g => {
@@ -2769,11 +2809,18 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 if (!silencioso) alert('Expediente de ejemplo cargado.');
             }
 
+            siguienteNumeroExpediente() {
+                const h = new Date(), dd = n => String(n).padStart(2, '0');
+                const pref = dd(h.getDate()) + dd(h.getMonth() + 1) + dd(h.getFullYear() % 100);
+                const usados = (this.visitas || []).map(v => String(v.id || '')).filter(id => id.startsWith(pref) && /^\d+$/.test(id)).map(id => parseInt(id.slice(6), 10) || 0);
+                const n = (usados.length ? Math.max(...usados) : 0) + 1;
+                return pref + dd(n);
+            }
             nuevaVisita() {
                 const hoy = new Date().toISOString().split('T')[0];
                 const nueva = {
-                    id: 'EXP-' + Math.floor(1000 + Math.random() * 9000),
-                    inmobiliaria: '', agente: '', cliente: 'Nuevo Propietario', nif: '', calidad: 'Propietario/a', motivo: 'Compraventa del inmueble', tipoInmueble: 'VIVIENDA INDIVIDUAL EN BLOQUE DE VIVIENDAS', telefono: '',
+                    id: this.siguienteNumeroExpediente(),
+                    inmobiliaria: '', agente: '', cliente: '', nif: '', calidad: 'Propietario/a', motivo: 'Compraventa del inmueble', tipoInmueble: 'VIVIENDA INDIVIDUAL EN BLOQUE DE VIVIENDAS', telefono: '',
                     direccion: '', catastro: '', fecha: hoy,
                     encargo: 'CEE + Cédula + Amianto (Los 3 certificados)', estado: 'Pendiente',
                     cee: { anio: 2000, superficie: 0, altura: 2.50, cerramientos: 'Cámara de aire sin aislar', carpinteria: 'Aluminio sin RPT + Doble vidrio', orientacion: 'Sur', calefaccion: 'Caldera de condensación Gas Natural', refrigeracion: 'Sin refrigeración', acs: 'Caldera mixta de condensación', ventilacion: 'Natural por apertura de ventanas', solarActiva: false, solarTipo: 'Fotovoltaica Monocristalina', solarCantidad: 0, solarPotenciaU: 450, notas: '' },
@@ -3245,7 +3292,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         procesado = texto.replace(/[^\d+]/g, '');
                         el.value = procesado;
                     } else {
-                        el.value = el.value ? el.value + ' ' + texto : texto;
+                        el.value = (el.tagName === 'TEXTAREA' && el.value.trim()) ? el.value.trim() + ' ' + texto : texto;   // en los campos de una línea, lo dictado sustituye lo que había
                     }
                     if (inputId === 'f_catastro') {
                         this.onInputCatastro(el.value);
@@ -3515,7 +3562,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         <div class="bg-white p-2.5 rounded-2xl border ${esHab ? 'border-emerald-300/80' : 'border-slate-200'} space-y-2 shadow-sm">
                             <div class="flex items-center gap-1.5">
                                 ${est.plano ? '<span title="Sale del plano dibujado" class="shrink-0 text-emerald-600"><i data-lucide="ruler" class="w-4 h-4"></i></span>' : ''}
-                                <input type="text" value="${est.nombre}" oninput="app.editarEstancia(${i}, 'nombre', this.value)" class="w-full min-w-0 font-medium">
+                                <input type="text" value="${est.nombre}" placeholder="Nombre de la estancia" oninput="app.editarEstancia(${i}, 'nombre', this.value)" class="w-full min-w-0 font-medium">
                                 <input type="number" inputmode="decimal" step="0.01" value="${est.m2}" oninput="app.editarEstancia(${i}, 'm2', parseFloat(this.value)||0)" title="Superficie (m²)" class="!w-[92px] shrink-0 mono font-bold text-right text-emerald-700">
                                 <button type="button" onclick="app.dictarEstanciaExistente(${i}, this)" class="bg-slate-50 border border-slate-200 hover:bg-emerald-50 text-slate-600" title="Dictar nombre y m²"><i data-lucide="mic" class="w-4 h-4"></i></button>
                                 <button onclick="app.eliminarEstancia(${i})" class="w-11 h-11 shrink-0 flex items-center justify-center text-rose-500 hover:bg-rose-50 rounded-xl" title="Eliminar"><i data-lucide="x" class="w-5 h-5"></i></button>
@@ -3541,7 +3588,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             agregarEstancia() {
                 const v = this.getActual();
                 if (!v) return;
-                v.estancias.push({ id: Date.now(), nombre: 'Nueva Estancia', tipo: 'Habitación', m2: 8.00, ancho: '', largo: '' });
+                v.estancias.push({ id: Date.now(), nombre: '', tipo: 'Habitación', m2: 0, ancho: '', largo: '' });
                 this.guardar();
                 this.renderEstancias();
             }
@@ -3989,7 +4036,9 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 // aprende la letra de David: si coinciden los caracteres, guarda cada uno como ejemplo
                 try {
                     const ids = key.split('|'), trazos = hoja.trazos.filter(t => ids.includes(t.id));
-                    const r2 = LETRAS.leer(trazos.map(t => t.puntos.map(p => [p.x, p.y])));
+                    const w = (hoja.palabras || []).find(p => p.key === key);
+                    // si estaba escrito en vertical (hacia arriba), se aprende ya girado a su posición normal
+                    const r2 = LETRAS.leer(trazos.map(t => t.puntos.map(p => w && w.girado ? [-p.y, p.x] : [p.x, p.y])));
                     const sinComa = s => s.replace(/,/g, '');
                     const leidos = r2.chars.filter(c => c.c !== ',');
                     if (limpio && sinComa(limpio).length === leidos.length) leidos.forEach((c, i) => { const ok = sinComa(limpio)[i]; if (/[0-9x]/.test(ok)) LETRAS.aprender(ok, c.t); });
@@ -5031,6 +5080,12 @@ Observaciones: ${v.amianto.obs}
         }
 
         const app = new ArchStudioField();
+        // al tocar un campo con texto, queda todo seleccionado: lo que escribas lo sustituye
+        document.addEventListener('focusin', (e) => {
+            const el = e.target;
+            if (!el || el.tagName !== 'INPUT' || !/^(text|number|tel|search|email)$/.test(el.type || 'text') || el.closest('#modalDictado')) return;
+            setTimeout(() => { try { if (document.activeElement === el) el.select(); } catch (er) { } }, 0);
+        });
         window.addEventListener('load', () => {
             lucide.createIcons();
             app.actualizarEstadoPlantillasWord();
