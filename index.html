@@ -1174,7 +1174,8 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
 
                 // --- Envolvente (bloque 3): fachadas, medianeras y huecos desde el plano acotado
                 const comp = pl.composiciones.find(c => c[0] === (v.cee && v.cee.ce3xComposicion)) || pl.composiciones.find(c => c[0] === pl.composicionDefecto) || pl.composiciones[0];
-                const cerr = [], huecos = [], cont = {};
+                const cerr = [], huecos = [], cont = {}, pts = [];
+                const pt = (nombre, tipo, psi, L, cerramiento) => pts.push([nombre, 'PT', tipo, String(psi), this.num(Math.round(L * 100) / 100), { $s: 'defecto_fi' }, { $s: 'defecto' }, cerramiento, 'Edificio Objeto']);
                 let nMed = 0;
                 (v.hojasPlano || []).forEach((hoja, ih) => {
                     const tr = hoja.trazos || [];
@@ -1198,6 +1199,8 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                         f[0] = n; f[2] = this.sup(t.longitud * altura); f[3] = { $f: comp[1] }; f[4] = { $f: comp[2] }; f[5] = this.ORIENT[o]; f[6] = comp[0];
                         f[10] = this.num(t.longitud); f[11] = this.num(altura);
                         cerr.push(f);
+                        pt(`PT Pilar integrado en fachada-${n}`, 'Pilar integrado en fachada', 1.05, Math.max(1, Math.round(t.longitud / 5)) * altura, n);
+                        pt(`PT Encuentro de fachada con forjado-${n}`, 'Encuentro de fachada con forjado', 1.04, t.longitud, n);
                     });
                     const nh = {};
                     tr.forEach(t => {
@@ -1217,6 +1220,9 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                         set('patronSombras', 'Sin patrón');
                         set('id', { $uuid: true });
                         huecos.push(h);
+                        const nomH = `${prefPlanta}${t.clase === 'puerta' ? 'PUERTA' : 'V'}_${m.o}${nh[m.o]}`;
+                        pt(`PT Contorno de hueco-${nomH}`, 'Contorno de hueco', 0.32, 2 * (t.ancho + t.alto), m.n);
+                        if (t.clase !== 'puerta') pt(`PT Caja de Persiana-${nomH}`, 'Caja de Persiana', 0.74, t.ancho, m.n);
                     });
                 });
                 const cub = v.cee && v.cee.ce3xCubierta && pl.composiciones.find(c => c[0] === v.cee.ce3xCubierta);
@@ -1225,9 +1231,12 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                     m[0] = 'COBERTA'; m[2] = this.sup(sup); m[3] = { $f: cub[1] }; m[4] = { $f: cub[2] }; m[6] = cub[0];
                     cerr.push(m);
                     rell.push('Cubierta: ' + cub[0]);
+                    const perim = cerr.filter(c => /^((P\d+_)?MUR_)/.test(c[0])).reduce((a, c) => a + (parseFloat(c[10]) || 0), 0);
+                    if (perim > 0) pt('PT Encuentro de fachada con cubierta-COBERTA', 'Encuentro de fachada con cubierta', 1.04, perim, 'COBERTA');
                 }
                 if (cerr.length) rell.push(`Envolvente: ${cerr.length} cerramiento(s) y ${huecos.length} hueco(s)`);
-                const env = [cerr, huecos, [], []];
+                if (pts.length) rell.push(`Puentes térmicos por defecto: ${pts.length} (pilares, forjados, contornos de hueco, cajas de persiana${cub ? ', cubierta' : ''}). Revisa los pilares: 1 cada 5 m de fachada`);
+                const env = [cerr, huecos, pts, []];
                 // --- Instalaciones (bloque 4)
                 const inst = this.leer(parte(4));
                 const vacias = Array.isArray(inst) && inst.length === 14 && inst.every(x => Array.isArray(x) && x.length === 0);
