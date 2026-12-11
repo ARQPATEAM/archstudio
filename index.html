@@ -1179,8 +1179,23 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                 const cerr = [], huecos = [], cont = {}, pts = [];
                 const pt = (nombre, tipo, psi, L, cerramiento) => pts.push([nombre, 'PT', tipo, String(psi), this.num(Math.round(L * 100) / 100), { $s: 'defecto_fi' }, { $s: 'defecto' }, cerramiento, 'Edificio Objeto']);
                 let nMed = 0;
+                {
+                    const hs = v.hojasPlano || [];
+                    hs.forEach(h => { try { if ((h.trazos || []).some(t => t.tipo === 'lapiz')) CROQUIS.interpretar(app, h); } catch (err) { console.warn('interpretar', err); } });
+                    const largoPx = t => Math.hypot(t.x2 - t.x1, t.y2 - t.y1);
+                    const rs = [];
+                    hs.forEach(h => (h.trazos || []).forEach(t => { if (t.tipo === 'muro' && t.longitud > 0 && largoPx(t) > 5) rs.push(t.longitud / largoPx(t)); }));
+                    rs.sort((a, b) => a - b);
+                    const escG = rs.length ? rs[Math.floor(rs.length / 2)] : 0;
+                    hs.forEach(h => {
+                        const sin = (h.trazos || []).filter(t => t.tipo === 'muro' && t.clase !== 'interior' && !(t.longitud > 0));
+                        if (!sin.length || !escG) return;
+                        sin.forEach(t => { t.longitudCex = Math.round(largoPx(t) * escG * 100) / 100; });
+                        rell.push(`${h.nombre || 'Planta'}: ${sin.length} muro(s) sin medida; se han medido con la escala de las otras plantas. Revísalos.`);
+                    });
+                }
                 (v.hojasPlano || []).forEach((hoja, ih) => {
-                    const tr = hoja.trazos || [];
+                    const tr = (hoja.trazos || []).map(t => t.tipo === 'muro' && !(t.longitud > 0) && t.longitudCex > 0 ? { ...t, longitud: t.longitudCex } : t);
                     const nombres = {};
                     const prefPlanta = (v.hojasPlano.length > 1) ? `P${ih}_` : '';
                     tr.forEach(t => {
@@ -1827,13 +1842,79 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 return { puertas, fuera, fueraC };
             },
             // ------------------------------------------------------------------ 4. todo junto
+            // ------------------------------------------------------------------ escaleras (rayas paralelas seguidas) y encimeras: no son paredes
+            escaleras(segs) {
+                const cand = segs.filter(s => s.col !== 'verde').map(s => {
+                    const L = Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y); let ang = Math.atan2(s.b.y - s.a.y, s.b.x - s.a.x); if (ang < 0) ang += Math.PI; if (ang >= Math.PI) ang -= Math.PI;
+                    return { s, L, ang };
+                }).filter(c => c.L >= 15 && c.L <= 320);
+                const fuera = new Set();
+                cand.forEach(base => {
+                    if (fuera.has(base.s)) return;
+                    const u = { x: Math.cos(base.ang), y: Math.sin(base.ang) }, n = { x: -u.y, y: u.x };
+                    const par = cand.filter(c => { let d = Math.abs(c.ang - base.ang); d = Math.min(d, Math.PI - d); return d < 0.14 && c.L / base.L > 0.6 && c.L / base.L < 1.65; }).map(c => {
+                        const ta = (c.s.a.x - base.s.a.x) * u.x + (c.s.a.y - base.s.a.y) * u.y, tb = (c.s.b.x - base.s.a.x) * u.x + (c.s.b.y - base.s.a.y) * u.y;
+                        const o = (((c.s.a.x + c.s.b.x) / 2 - base.s.a.x) * n.x + ((c.s.a.y + c.s.b.y) / 2 - base.s.a.y) * n.y);
+                        return { ...c, t0: Math.min(ta, tb), t1: Math.max(ta, tb), o };
+                    });
+                    // solo las que se solapan bien a lo largo con la base
+                    const bt0 = 0, bt1 = base.L;
+                    const sol = par.filter(c => Math.min(c.t1, bt1) - Math.max(c.t0, bt0) > 0.6 * Math.min(c.L, base.L)).sort((a, b) => a.o - b.o);
+                    // tramos seguidos con separación de peldaño (aprox. 10-80 px y < 0.7 del largo)
+                    let run = [sol[0]];
+                    const cerrar = () => {
+                        if (run.length >= 3) {
+                            const gaps = run.slice(1).map((c, i) => c.o - run[i].o);
+                            if (Math.max(...gaps) <= 2.3 * Math.min(...gaps)) run.forEach(c => fuera.add(c.s));
+                        }
+                    };
+                    for (let i = 1; i < sol.length; i++) {
+                        const g = sol[i].o - run[run.length - 1].o, Lm = Math.min(sol[i].L, run[run.length - 1].L);
+                        if (g >= 8 && g <= 80 && g <= 0.7 * Lm) run.push(sol[i]);
+                        else if (g < 8) continue;
+                        else { cerrar(); run = [sol[i]]; }
+                    }
+                    if (sol.length) cerrar();
+                });
+                return fuera;
+            },
+            encimeras(segs, circulos) {
+                // dibujo de prueba: caras con los segmentos actuales
+                const copia = segs.filter(s => s.col !== 'verde').map(s => ({ a: { ...s.a }, b: { ...s.b }, col: s.col, src: s.src }));
+                const limp = this.limpiar(copia, null), tr = this.partir(limp), cs = this.caras(tr);
+                const etiqueta = c => { const o = circulos.find(b => this.dentro(b, c.poly)); return o ? String(o.letra || '?').toUpperCase() : null; };
+                const fuera = new Set();
+                cs.forEach(c => {
+                    if (etiqueta(c) !== null) return;
+                    let Lmax = 0; for (let i = 0; i < c.poly.length; i++) { const p = c.poly[i], q = c.poly[(i + 1) % c.poly.length]; Lmax = Math.max(Lmax, Math.hypot(q.x - p.x, q.y - p.y)); }
+                    const ancho = c.area / (Lmax || 1);
+                    if (!(ancho <= 110 && ancho <= 0.45 * Lmax)) return;
+                    // pegada a una cocina: los tramos que comparte con ella son la encimera
+                    const coc = cs.find(o => o !== c && /^(C|SC)/.test(etiqueta(o) || '') && o.tramos.some(k => c.tramos.includes(k)));
+                    if (!coc) return;
+                    const comp = c.tramos.filter(k => coc.tramos.includes(k)).map(k => tr[k]);
+                    segs.forEach(s => {
+                        const m = { x: (s.a.x + s.b.x) / 2, y: (s.a.y + s.b.y) / 2 };
+                        if (comp.some(t => { const r = this.proy(m, t.a, t.b); return r.d < 8 && r.t > -0.05 && r.t < 1.05; })) fuera.add(s);
+                    });
+                });
+                return fuera;
+            },
             interpretar(app, hoja) {
                 const tro = this.trocear(hoja);
                 const lect = hoja.lecturas || {};
                 tro.circulos.forEach(c => { c.key = 'C' + (c.trazos || []).map(t => t.id).sort().join('|'); if (lect[c.key] != null) { c.letra = lect[c.key]; c.corregido = true; } });
                 const dp = this.detectarPuertas(tro.segs, tro.cortos);
                 const cortos = tro.cortos.filter(c => !dp.fueraC.has(c));
-                const segs = tro.segs.filter(q => !dp.fuera.has(q));
+                let segs = tro.segs.filter(q => !dp.fuera.has(q));
+                // escaleras y encimeras: se dibujan como líneas finas, no como paredes
+                const detalles = [];
+                try {
+                    const esc = this.escaleras(segs); segs.filter(q => esc.has(q)).forEach(q => detalles.push({ q, clase: 'escalera' }));
+                    segs = segs.filter(q => !esc.has(q));
+                    const enc = this.encimeras(segs, tro.circulos); segs.filter(q => enc.has(q)).forEach(q => detalles.push({ q, clase: 'encimera' }));
+                    segs = segs.filter(q => !enc.has(q));
+                } catch (e) { console.warn('detalles', e); }
                 // el hueco de la puerta se cierra con la pared para que la línea siga siendo una sola
                 dp.puertas.forEach(d => segs.push({ a: { x: d.H.x, y: d.H.y }, b: { x: d.E.x, y: d.E.y }, col: d.col, puente: true }));
                 const huecosLinea = [];
@@ -2011,7 +2092,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (best && best.r.d < 25) { h.muroId = best.m.id; h.t = Math.round(Math.max(0.02, Math.min(0.98, best.r.t)) * 1000) / 1000; }
                     else h.huerfano = true;
                 });
-                hoja.trazos = manuales.concat(muros, huecos, estancias);
+                const lineasDet = detalles.map(d => ({ id: id(), tipo: 'detalle', auto: true, clase: d.clase, x1: d.q.a.x, y1: d.q.a.y, x2: d.q.b.x, y2: d.q.b.y }));
+                hoja.trazos = manuales.concat(muros, huecos, estancias, lineasDet);
                 hoja.restricciones = restr;
                 hoja.palabras = pal.map(w => ({ key: w.key, x: w.x, y: w.y, bb: w.bb, texto: w.texto, leido: w.leido, corregido: w.corregido, uso: w.uso, col: w.col, destino: w.uso ? w.destino || null : null, descartada: !!w.descartada }));
                 this.completar(app, hoja);
@@ -2267,6 +2349,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 if (!hayCifras) util = parseFloat(v && v.cee && v.cee.superficie) || 0;
                 // sanitarios y cocina en baños y cocinas (biblioteca de David)
                 try { this.amueblar(hoja, g, envol, puertasR, ins, lin); } catch (err) { console.warn('amueblar', err); }
+                // escaleras y encimeras dibujadas a mano: líneas finas
+                (hoja.trazos || []).filter(t => t.tipo === 'detalle').forEach(t => lin.push([g.aReal(t.x1, t.y1), g.aReal(t.x2, t.y2)]));
                 const construida = envol.reduce((s, poly) => s + Math.abs(this.areaRing(poly[0])), 0);
                 let minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9;
                 muro.forEach(poly => poly[0].forEach(([x, y]) => { minx = Math.min(minx, x); miny = Math.min(miny, y); maxx = Math.max(maxx, x); maxy = Math.max(maxy, y); }));
@@ -2282,6 +2366,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const nom = String(e.nombre || '').toUpperCase();
                     const esBano = /BANY|BAÑO|BANO|ASEO|LAVABO|\bWC\b|LAVAB/.test(nom), esCocina = /CUINA|COCINA/.test(nom);
                     if (!esBano && !esCocina) return;
+                    // si David ya ha dibujado la encimera, no se pone otra
+                    if (esCocina && (hoja.trazos || []).some(t => t.tipo === 'detalle' && t.clase === 'encimera' && CROQUIS.dentro({ x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2 }, e.poly.map(([x, y]) => ({ x, y }))))) return;
                     const face = e.poly.map(([x, y]) => g.aReal(x, y)); face.push(face[0]);
                     let libre = PC.difference([face], envol);
                     if (!libre.length) return;
@@ -4133,8 +4219,9 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             // Interpreta el dibujo un momento después de dejar de escribir
             programarInterpretacion(inmediata) {
                 clearTimeout(this._interpT);
+                const hojaP = this.getHojaActiva();
                 const fn = () => {
-                    const hoja = this.getHojaActiva();
+                    const hoja = hojaP || this.getHojaActiva();
                     if (!hoja || this.dibujando) return;
                     try { CROQUIS.interpretar(this, hoja); } catch (err) { console.error('interpretar', err); }
                     try { this.sincronizarEstanciasPlano(hoja); } catch (err) { console.error('estancias', err); }
@@ -5442,7 +5529,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v27</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v28</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
