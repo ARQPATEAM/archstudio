@@ -2024,16 +2024,25 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 };
                 const M = muros.map(m => {
                     const a = idxNodo(m.x1, m.y1), b = idxNodo(m.x2, m.y2);
-                    let ang = Math.atan2(-(m.y2 - m.y1), m.x2 - m.x1);
-                    const paso = Math.PI / 4, sn = Math.round(ang / paso) * paso;
-                    if (Math.abs(ang - sn) < 0.12) ang = sn;
-                    return { m, a, b, ux: Math.cos(ang), uy: Math.sin(ang), Lpx: Math.hypot(m.x2 - m.x1, m.y2 - m.y1) };
+                    let ang = Math.atan2(-(m.y2 - m.y1), m.x2 - m.x1), eje = null;
+                    // a escuadra: casi horizontal/vertical (±11°) se pone recta; si no, a 45° si está cerca
+                    const s90 = Math.round(ang / (Math.PI / 2)) * (Math.PI / 2), s45 = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+                    if (Math.abs(ang - s90) < 0.2) { ang = s90; eje = Math.abs(Math.cos(ang)) > 0.5 ? 'h' : 'v'; }
+                    else if (Math.abs(ang - s45) < 0.1) ang = s45;
+                    return { m, a, b, eje, ux: Math.cos(ang), uy: Math.sin(ang), Lpx: Math.hypot(m.x2 - m.x1, m.y2 - m.y1) };
                 });
                 const N = nodos.length, filas = [];
                 M.forEach(w => {
                     const L = w.m.longitud > 0 ? w.m.longitud : w.Lpx * esc, wt = w.m.longitud > 0 ? 1 : 0.02;
-                    filas.push({ c: [[2 * w.b, 1], [2 * w.a, -1]], r: w.ux * L, w: wt });
-                    filas.push({ c: [[2 * w.b + 1, 1], [2 * w.a + 1, -1]], r: w.uy * L, w: wt });
+                    if (w.eje) {
+                        // dirección fija (fuerte) y largo (según la cota): las paredes no se tuercen aunque las cotas no cuadren
+                        const [ia, ip] = w.eje === 'h' ? [0, 1] : [1, 0], sg = w.eje === 'h' ? Math.sign(w.ux) : Math.sign(w.uy);
+                        filas.push({ c: [[2 * w.b + ip, 1], [2 * w.a + ip, -1]], r: 0, w: 30 });
+                        filas.push({ c: [[2 * w.b + ia, 1], [2 * w.a + ia, -1]], r: sg * L, w: wt });
+                    } else {
+                        filas.push({ c: [[2 * w.b, 1], [2 * w.a, -1]], r: w.ux * L, w: wt });
+                        filas.push({ c: [[2 * w.b + 1, 1], [2 * w.a + 1, -1]], r: w.uy * L, w: wt });
+                    }
                 });
                 // medidas sueltas (líneas enteras, ancho x fondo de estancias)
                 const nodoCerca = p => { let b = -1, bd = 8; nodos.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; b = i; } }); return b; };
