@@ -2750,6 +2750,67 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     this.seleccionarVisita(this.visitas[0].id);
                 }
                 this.initCanvas();
+                this.cargarDesdeIDB();
+            }
+
+            async cargarDesdeIDB() {
+                try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (_) {}
+                try {
+                    const db = await this.abrirDB();
+                    const leer = (k) => new Promise((res, rej) => { const q = db.transaction('archivos').objectStore('archivos').get(k); q.onsuccess = () => res(q.result === undefined ? null : q.result); q.onerror = () => rej(q.error); });
+                    const lista = await leer('__lista__');
+                    if (Array.isArray(lista) && lista.length) {
+                        const vs = [];
+                        for (const id of lista) { const v = await leer('__v__/' + id); if (v) vs.push(v); }
+                        if (!vs.length) throw new Error('lista sin expedientes');
+                        const idAct = this.idActivo;
+                        this.visitas = vs;
+                        this.visitas.forEach(v => this.asegurarHojasPlano(v));
+                        this._firmas = {}; this.visitas.forEach(v => this._firmas[v.id] = this.firmaVisita(v));
+                        this._idsGuardados = vs.map(v => v.id);
+                        this._idbListo = true;
+                        this.renderListaVisitas();
+                        this.seleccionarVisita(this.visitas.some(v => v.id === idAct) ? idAct : this.visitas[0].id);
+                    } else {
+                        // primera vez: pasar lo que había en localStorage a IndexedDB (un registro por expediente)
+                        this._firmas = {}; this._idsGuardados = [];
+                        this._idbListo = true;
+                        await this.guardarIDBAhora();
+                        this.guardar();
+                    }
+                } catch (e) { this._idbFallo = true; console.warn('IndexedDB', e); }
+                if (!this._flushIDB) {
+                    this._flushIDB = true;
+                    const flush = () => { if (this._tIDB) { clearTimeout(this._tIDB); this._tIDB = null; this.guardarIDBAhora(); } };
+                    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+                    window.addEventListener('pagehide', flush);
+                }
+            }
+
+            firmaVisita(v) {
+                return JSON.stringify({ ...v, fotos: (v.fotos || []).map(f => ({ ...f, url: (f.url || '').length + ':' + (f.url || '').slice(-24) })) });
+            }
+
+            async guardarIDBAhora() {
+                try {
+                    const db = await this.abrirDB();
+                    const firmas = this._firmas || (this._firmas = {});
+                    const nuevas = {}, cambiadas = [];
+                    this.visitas.forEach(v => { const f = this.firmaVisita(v); nuevas[v.id] = f; if (firmas[v.id] !== f) cambiadas.push(v); });
+                    const ids = this.visitas.map(v => v.id);
+                    const borrar = (this._idsGuardados || []).filter(id => !ids.includes(id));
+                    await new Promise((res, rej) => {
+                        const tx = db.transaction('archivos', 'readwrite'), st = tx.objectStore('archivos');
+                        cambiadas.forEach(v => st.put(v, '__v__/' + v.id));
+                        borrar.forEach(id => st.delete('__v__/' + id));
+                        st.put(ids, '__lista__');
+                        tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('abortado'));
+                    });
+                    this._firmas = nuevas; this._idsGuardados = ids;
+                    this._avisoIDB = false;
+                } catch (err) {
+                    if (!this._avisoIDB) { this._avisoIDB = true; alert('⚠ No se ha podido guardar en el iPad: ' + (err && err.message || err) + '. Haz una copia de seguridad.'); }
+                }
             }
 
             asegurarHojasPlano(v) {
@@ -2762,6 +2823,15 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             }
 
             guardar() {
+                if (this._idbListo && !this._idbFallo) {
+                    clearTimeout(this._tIDB);
+                    this._tIDB = setTimeout(() => { this._tIDB = null; this.guardarIDBAhora(); }, 400);
+                    // copia ligera de seguridad (sin fotos) en localStorage
+                    try { localStorage.setItem('archstudio_field_v11', JSON.stringify(this.visitas.map(v => ({ ...v, fotos: (v.fotos || []).map(f => ({ ...f, url: '' })) })))); }
+                    catch (_) { try { localStorage.removeItem('archstudio_field_v11'); } catch (__) {} }
+                    return;
+                }
+                if (!this._idbFallo) { clearTimeout(this._tIDBpend); this._tIDBpend = setTimeout(() => this.guardar(), 300); return; }
                 try {
                     localStorage.setItem('archstudio_field_v11', JSON.stringify(this.visitas));
                 } catch (err) {
@@ -5372,7 +5442,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v26</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v27</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {

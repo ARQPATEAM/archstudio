@@ -1,5 +1,5 @@
 // Copia local para usar la app sin conexión. Sube el número de versión al publicar cambios.
-const CACHE = 'archstudio-v26';
+const CACHE = 'archstudio-v27';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   // cache:'reload' evita que se guarde una copia vieja de la caché del navegador
