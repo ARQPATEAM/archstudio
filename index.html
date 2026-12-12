@@ -1511,7 +1511,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
         // === INTERPRETACIÓN DEL CROQUIS A MANO ALZADA ===
         // Rojo = fachada · Negro = medianera / zona común · Azul = tabiques y medidas interiores · Verde = ventanas "ancho x alto".
         const CROQUIS = {
-            COLORES: { '#0f172a': 'negro', '#0284c7': 'azul', '#dc2626': 'rojo', '#16a34a': 'verde' },
+            COLORES: { '#0f172a': 'negro', '#0284c7': 'azul', '#dc2626': 'rojo', '#16a34a': 'verde', '#eab308': 'amarillo' },
             CLASE: { rojo: 'fachada', negro: 'medianera', azul: 'interior' },
             colorDe(c) { return this.COLORES[String(c || '').toLowerCase()] || 'negro'; },
             bbox(pts) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; pts.forEach(p => { a = Math.min(a, p.x); b = Math.min(b, p.y); c = Math.max(c, p.x); d = Math.max(d, p.y); }); return { x0: a, y0: b, x1: c, y1: d, w: c - a, h: d - b }; },
@@ -1692,6 +1692,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (hoja.plantilla && this.zonaPlantilla(t)) return;
                     if (!t.id) t.id = 'k' + Math.random().toString(36).slice(2, 9);
                     const col = this.colorDe(t.color), bb = this.bbox(t.puntos), L = this.largo(t.puntos);
+                    if (col === 'amarillo') { aparatos.push(t); return; }   // amarillo: muebles, aparatos, chimeneas, escalones… nunca pared ni cota
                     const P0 = t.puntos[0], P1 = t.puntos[t.puntos.length - 1], D = Math.max(bb.w, bb.h);
                     const gap = Math.hypot(P1.x - P0.x, P1.y - P0.y);
                     if (D > 18 && D < 110 && Math.min(bb.w, bb.h) > 0.55 * D && L < 4.6 * D && ((gap < 0.35 * D && L > 2.2 * D) || (gap < 0.75 * D && L > 1.75 * D && this.arcoCerrado(t.puntos, bb)))) { bb.src = t.id; circulos.push(bb); return; }
@@ -2150,7 +2151,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         return false;
                     });
                 } catch (e) { console.warn('aparatos', e); }
-                [...new Set(tro.aparatos)].forEach(t => { const q = this.dp(t.puntos, 1.2); for (let i = 0; i < q.length - 1; i++) detalles.push({ q: { a: q[i], b: q[i + 1] }, clase: 'aparato', grupo: t.id }); });
+                [...new Set(tro.aparatos)].forEach(t => { const q = this.dp(t.puntos, 1.2), clase = this.colorDe(t.color) === 'amarillo' ? 'amarillo' : 'aparato'; for (let i = 0; i < q.length - 1; i++) detalles.push({ q: { a: q[i], b: q[i + 1] }, clase, grupo: t.id }); });
                 const viejos = (hoja.trazos || []).filter(t => t.auto);
                 const id = () => 'a' + Math.random().toString(36).slice(2, 9);
                 const muros = tramos.map(s => ({ id: id(), tipo: 'muro', auto: true, clase: this.CLASE[s.col] || 'interior', x1: s.a.x, y1: s.a.y, x2: s.b.x, y2: s.b.y, longitud: null, padre: s.padre }));
@@ -2462,7 +2463,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 });
                 if (!h) return { col: '#0f172a', ok: n < 3 };
                 r /= h; g /= h; bb /= h;
-                const pal = [['#0f172a', 20, 20, 30], ['#0284c7', 21, 126, 251], ['#dc2626', 252, 49, 66], ['#16a34a', 40, 160, 60]];
+                const pal = [['#0f172a', 20, 20, 30], ['#0284c7', 21, 126, 251], ['#dc2626', 252, 49, 66], ['#16a34a', 40, 160, 60], ['#eab308', 250, 205, 30]];
                 const col = pal.reduce((a, p) => { const d = (p[1] - r) ** 2 + (p[2] - g) ** 2 + (p[3] - bb) ** 2; return d < a.d ? { d, c: p[0] } : a; }, { d: 1e12, c: '#0f172a' }).c;
                 return { col, ok: h / n >= 0.3 };
             },
@@ -2739,7 +2740,10 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 // sanitarios y cocina en baños y cocinas (biblioteca de David)
                 try { this.amueblar(hoja, g, envol, puertasR, ins, lin); } catch (err) { console.warn('amueblar', err); }
                 // escaleras y encimeras dibujadas a mano: líneas finas
-                (hoja.trazos || []).filter(t => t.tipo === 'detalle' && !/^(aparato|encimera|banera)$/.test(t.clase)).forEach(t => lin.push([g.aReal(t.x1, t.y1), g.aReal(t.x2, t.y2)]));
+                // lo amarillo dentro de baños y cocinas se sustituye por los bloques; fuera (chimeneas, escalones…) se dibuja tal cual
+                const zonasMueble = (hoja.trazos || []).filter(e => e.tipo === 'estancia' && e.poly && e.poly.length >= 3 && !e.sinMuebles && /BANY|BAÑO|BANO|ASEO|LAVABO|\bWC\b|CUINA|COCINA/.test(String(e.nombre || '').toUpperCase())).map(e => e.poly.map(([x, y]) => ({ x, y })));
+                const enMueble = t => zonasMueble.some(p => CROQUIS.dentro({ x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2 }, p));
+                (hoja.trazos || []).filter(t => t.tipo === 'detalle' && !/^(aparato|encimera|banera)$/.test(t.clase) && !(t.clase === 'amarillo' && enMueble(t))).forEach(t => lin.push([g.aReal(t.x1, t.y1), g.aReal(t.x2, t.y2)]));
                 const construida = envol.reduce((s, poly) => s + Math.abs(this.areaRing(poly[0])), 0);
                 let minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9;
                 muro.forEach(poly => poly[0].forEach(([x, y]) => { minx = Math.min(minx, x); miny = Math.min(miny, y); maxx = Math.max(maxx, x); maxy = Math.max(maxy, y); }));
@@ -2757,13 +2761,13 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (!esBano && !esCocina) return;
                     // lo que David ha dibujado a mano en esta estancia (aparatos, encimera, bañera) dice dónde va cada bloque
                     const polyE = e.poly.map(([x, y]) => ({ x, y }));
-                    const dets = (hoja.trazos || []).filter(t => t.tipo === 'detalle' && /^(aparato|encimera|banera)$/.test(t.clase) && CROQUIS.dentro({ x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2 }, polyE));
+                    const dets = (hoja.trazos || []).filter(t => t.tipo === 'detalle' && /^(aparato|encimera|banera|amarillo)$/.test(t.clase) && CROQUIS.dentro({ x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2 }, polyE));
                     const gruposD = {};
-                    dets.forEach(t => { const k = t.clase === 'aparato' && t.grupo ? t.grupo : t.clase; (gruposD[k] = gruposD[k] || []).push(t); });
+                    dets.forEach(t => { const k = /^(aparato|amarillo)$/.test(t.clase) && t.grupo ? t.grupo : t.clase; (gruposD[k] = gruposD[k] || []).push(t); });
                     const pistas = Object.entries(gruposD).map(([k, ts]) => {
                         const ps = [].concat(...ts.map(t => [g.aReal(t.x1, t.y1), g.aReal(t.x2, t.y2)]));
                         const xs = ps.map(p => p[0]), ys = ps.map(p => p[1]);
-                        return { clase: ts[0].clase, c: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2], tam: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) };
+                        return { clase: ts[0].clase === 'amarillo' ? 'aparato' : ts[0].clase, c: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2], tam: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) };
                     });
                     const face = e.poly.map(([x, y]) => g.aReal(x, y)); face.push(face[0]);
                     let libre = PC.difference([face], envol);
@@ -6207,7 +6211,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v37</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v38</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
