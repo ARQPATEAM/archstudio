@@ -1449,9 +1449,15 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                         rell.push(`Partición horizontal sobre ${nom}: ${this.sup(A)} m²`);
                     });
                 });
+                // paredes de la vivienda en contacto con el garaje / trastero: partición interior vertical (como en tu CEE 12675)
                 if (partV.length) {
+                    const tab = pl.composiciones.find(c => c[0] === 'M/G15/Y') || comp;
+                    partV.forEach((q, k) => {
+                        const nom = (partV.length > 1 ? `PARET ${/TRASTER/i.test(q.nombre || '') ? 'TRASTER' : 'PKING'}${k + 1}` : `PARET ${/TRASTER/i.test(q.nombre || '') ? 'TRASTER' : 'PKING'}`);
+                        cerr.push([q.n.replace(/PART\d+$/, '') + nom, 'Partición Interior', this.sup(q.L * altura), { $f: tab[1] }, { $f: tab[2] }, { $s: '' }, { $s: '' }, 'Sin patrón', 'Estimadas', ['Ligeramente Ventilado', '25', false, 'El cerramiento', 'Conocida', false, '', tab[0]], this.num(q.L), this.num(altura), { $s: '' }, 'Edificio Objeto', { $s: 'vertical' }]);
+                    });
                     const L = partV.reduce((a, q) => a + q.L, 0);
-                    rell.push(`Paredes en contacto con garaje/trastero: ${partV.length} (${this.num(L)} m × ${this.num(altura)} m = ${this.sup(L * altura)} m²). Añádelas como partición interior vertical (pendiente de tu modelo de CE3X)`);
+                    rell.push(`Particiones verticales con garaje/trastero: ${partV.length} (${this.num(L)} m × ${this.num(altura)} m), tabique ${tab[0]}`);
                 }
                 const cub = v.cee && v.cee.ce3xCubierta && pl.composiciones.find(c => c[0] === v.cee.ce3xCubierta);
                 if (cub && sup > 0) {
@@ -6393,7 +6399,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v41</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v42</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
