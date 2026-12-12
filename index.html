@@ -1565,28 +1565,38 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             // superficies del medidor láser escritas en la franja: la 1ª al lado de la letra, las siguientes debajo (se suman)
             leerFranja(hoja) {
                 const P = this.PLANTILLA, lect = hoja.lecturas || {};
-                const tr = (hoja.trazos || []).filter(t => t.tipo === 'lapiz' && t.puntos && t.puntos.length && t.color !== '#ffffff' && this.zonaPlantilla(t) === 'franja');
+                const tr = (hoja.trazos || []).filter(t => t.tipo === 'lapiz' && t.puntos && t.puntos.length && t.color !== '#ffffff' && this.zonaPlantilla(t) === 'franja' && (b => Math.max(b.w, b.h) >= 2.5)(this.bbox(t.puntos)));
                 const filaDe = y => { for (let i = 0; i < P.lineas.length - 1; i++) if (y < P.lineas[i + 1]) return i; return P.lineas.length - 2; };
                 const porFila = {};
-                tr.forEach(t => { const b = this.bbox(t.puntos); const f = filaDe(Math.max(P.franja.y0, (b.y0 + b.y1) / 2)); (porFila[f] = porFila[f] || []).push(t); });
+                // las rayitas estrechas (comas, unos) cuentan por donde empiezan: la coma baja a la fila de abajo
+                tr.forEach(t => { const b = this.bbox(t.puntos); const y = b.w < 0.4 * Math.max(b.h, 1) || b.h < 6 ? b.y0 + Math.min(3, b.h / 3) : (b.y0 + b.y1) / 2; const f = filaDe(Math.max(P.franja.y0, y)); (porFila[f] = porFila[f] || []).push(t); });
+                // la coma de un número suele quedar justo debajo, ya en la fila siguiente: se devuelve a su fila
+                const altoFila = (P.lineas[P.lineas.length - 1] - P.lineas[0]) / (P.lineas.length - 1);
+                Object.keys(porFila).map(Number).sort((a, b) => a - b).forEach(f => {
+                    const arriba = porFila[f - 1]; if (!arriba || !arriba.length) return;
+                    const bbA = this.bbox(arriba.flatMap(t => t.puntos));
+                    porFila[f] = porFila[f].filter(t => {
+                        const b = this.bbox(t.puntos);
+                        const coma = b.w < 0.45 * altoFila && b.h < 0.6 * altoFila && b.y0 - bbA.y1 < 0.45 * altoFila && b.x0 > bbA.x0 - 4 && b.x1 < bbA.x1 + 4;
+                        if (coma) arriba.push(t);
+                        return !coma;
+                    });
+                    if (!porFila[f].length) delete porFila[f];
+                });
                 const inicios = Object.keys(P.etiquetas).map(Number).sort((a, b) => a - b);
                 const secciones = inicios.map((f0, i) => ({ letra: P.etiquetas[f0], f0, f1: i + 1 < inicios.length ? inicios[i + 1] - 1 : P.lineas.length - 2, valores: [] }));
                 const palabras = [];
                 Object.keys(porFila).map(Number).forEach(f => {
                     const ts = porFila[f];
-                    // en la fila puede haber más de un número si están separados: se agrupan por huecos grandes
+                    // en cada fila va un solo número (la coma decimal es una rayita baja y corta)
                     ts.sort((a, b) => this.bbox(a.puntos).x0 - this.bbox(b.puntos).x0);
-                    const grupos = [];
-                    ts.forEach(t => { const b = this.bbox(t.puntos), g = grupos[grupos.length - 1]; if (g && b.x0 - g.x1 < 22) { g.t.push(t); g.x1 = Math.max(g.x1, b.x1); } else grupos.push({ t: [t], x1: b.x1 }); });
+                    const grupos = [{ t: ts }];
                     grupos.forEach(g => {
                         const key = g.t.map(t => t.id).sort().join('|');
                         let texto = '', corregido = false;
                         if (lect[key] != null) { texto = String(lect[key]); corregido = true; }
                         else {
-                            try {
-                                const r = LETRAS.leer(g.t.map(t => t.puntos.map(p => [p.x, p.y])));
-                                texto = r.chars.map(c => /[0-9,]/.test(c.c) ? c.c : ((LETRAS.caracter(c.t, ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']) || {}).c || '')).join('').replace(/^,+|,+$/g, '');
-                            } catch (e) { console.warn(e); }
+                            try { texto = this.leerNumeroConComa(g.t); } catch (e) { console.warn(e); }
                         }
                         let num = parseFloat(texto.replace(',', '.'));
                         if (!texto.includes(',') && /^\d{3,}$/.test(texto)) num = parseInt(texto, 10) / 100;   // sin coma: los dos últimos son decimales
@@ -1600,6 +1610,26 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 const sup = {};
                 secciones.forEach(s => { if (!s.valores.length) return; const v = Math.round(s.valores.reduce((a, b) => a + b, 0) * 100) / 100; (sup[s.letra] = sup[s.letra] || []).push(v); });
                 return { sup, palabras };
+            },
+            // número con decimales: la coma es un trazo corto que queda abajo (en la mitad inferior de las cifras)
+            leerNumeroConComa(trazos) {
+                const DIG = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+                const it = trazos.map(t => ({ t, b: this.bbox(t.puntos) }));
+                const hs = it.map(o => o.b.h).sort((a, b) => a - b), Hd = hs[Math.floor(hs.length / 2)] || 1;
+                const top = Math.min(...it.map(o => o.b.y0));
+                // la coma: estrecha, empieza en la mitad de abajo de las cifras (suele bajar por debajo de la línea)
+                const esComa = o => it.length > 1 && o.b.w < 0.45 * Hd && o.b.h < 1.1 * Hd && o.b.y0 > top + 0.55 * Hd;
+                const comas = it.filter(esComa).sort((a, b) => a.b.x0 - b.b.x0);
+                const leerD = (lista) => {
+                    if (!lista.length) return '';
+                    const r = LETRAS.leer(lista.map(o => o.t.puntos.map(p => [p.x, p.y])));
+                    return r.chars.map(c => /[0-9]/.test(c.c) ? c.c : ((LETRAS.caracter(c.t, DIG) || {}).c || '')).join('');
+                };
+                if (!comas.length) return leerD(it);
+                const xc = (comas[0].b.x0 + comas[0].b.x1) / 2, resto = it.filter(o => !comas.includes(o));
+                const izq = resto.filter(o => (o.b.x0 + o.b.x1) / 2 < xc), der = resto.filter(o => (o.b.x0 + o.b.x1) / 2 >= xc);
+                const a = leerD(izq), b = leerD(der);
+                return b ? (a || '0') + ',' + b : a;
             },
             // norte dibujado en el recuadro ORIENTACIÓN: la flecha va de la cola a la punta
             leerOrientacion(hoja) {
@@ -6063,7 +6093,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v33</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v34</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
