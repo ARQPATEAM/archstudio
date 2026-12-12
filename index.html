@@ -1720,6 +1720,15 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (t.propia) d *= 0.85;
                     if (!best || d < best.d) best = { c: t.c, d };
                 });
+                // un 8 o un 0 de un solo trazo empieza y acaba casi en el mismo sitio; si los extremos quedan lejos es un 2, un 5, un 3…
+                if (best && (best.c === '8' || best.c === '0') && trazos.length === 1) {
+                    const t = trazos[0], a = t[0], b = t[t.length - 1];
+                    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; t.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); });
+                    if (Math.hypot(b[0] - a[0], b[1] - a[1]) > (best.c === '8' ? 0.4 : 0.6) * Math.max(x1 - x0, y1 - y0)) {
+                        const otra = this.caracter(trazos, (conj || '0123456789x'.split('')).filter(c => c !== '8' && c !== '0'));
+                        if (otra) return otra;
+                    }
+                }
                 return best;
             },
             secortan(a, b) {
@@ -1958,6 +1967,13 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     }
                     if (usados < 0.5 * L && Math.max(bb.w, bb.h) < 70) cortos.push({ t, col, bb });   // garabato: probablemente letra
                 });
+                // un "círculo" pequeño dentro de otro más grande es la letra (G, C, O…): pasa a ser trazo de letra
+                for (let i = circulos.length - 1; i >= 0; i--) {
+                    const c = circulos[i];
+                    const madre = circulos.find(b => b !== c && Math.max(b.w, b.h) > 1.5 * Math.max(c.w, c.h) && c.x0 >= b.x0 - 4 && c.x1 <= b.x1 + 4 && c.y0 >= b.y0 - 4 && c.y1 <= b.y1 + 4);
+                    const t = madre && (hoja.trazos || []).find(q => q.id === c.src);
+                    if (t) { circulos.splice(i, 1); cortos.push({ t, col: this.colorDe(t.color), bb: this.bbox(t.puntos) }); }
+                }
                 // lo escrito dentro de un círculo es la letra de la estancia: no es una cota
                 const dentroC = (c, b) => c.bb.x0 >= b.x0 - 4 && c.bb.x1 <= b.x1 + 4 && c.bb.y0 >= b.y0 - 4 && c.bb.y1 <= b.y1 + 4;
                 const fuera = cortos.filter(c => !circulos.some(b => dentroC(c, b)));
@@ -1972,6 +1988,11 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         // la primera es letra; detrás puede ir un número (H1, H2…) o la P de AP
                         b.letra = r.chars.map((c, i) => i === 0 ? c.c : (LETRAS.caracter(c.t, ['P', '1', '2', '3', '4', '5', '6', '7', '8', '9']) || {}).c || '').join('');
                         const h = this.letraH(tr); if (h) b.letra = h;
+                        // la G es una C que acaba metiéndose hacia dentro (la rayita del centro)
+                        if (hoja.plantilla && b.letra === 'C') {
+                            const q = this.bbox([].concat(...tr.map(t => t.puntos))), cx = (q.x0 + q.x1) / 2, cy = (q.y0 + q.y1) / 2, D = Math.max(q.w, q.h) || 1;
+                            if (tr.some(t => t.puntos.slice(Math.floor(0.6 * t.puntos.length)).concat([t.puntos[0]]).some(p => Math.hypot(p.x - cx, p.y - cy) < 0.25 * D))) b.letra = 'G';
+                        }
                     } catch (e) { console.warn(e); }
                 });
                 // un círculo sin una letra válida dentro (lavabo, fogón dibujado con un circulito) es un aparato
@@ -2230,7 +2251,16 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 let X0 = 1e9, Y0 = 1e9, X1 = -1e9, Y1 = -1e9;
                 segs.forEach(q => [q.a, q.b].forEach(p => { X0 = Math.min(X0, p.x); Y0 = Math.min(Y0, p.y); X1 = Math.max(X1, p.x); Y1 = Math.max(Y1, p.y); }));
                 const Rmax = Math.min(170, 0.22 * Math.max(X1 - X0, Y1 - Y0));
-                const libre = (p, propio) => !segs.some(q => q !== propio && (Math.hypot(q.a.x - p.x, q.a.y - p.y) < 14 || Math.hypot(q.b.x - p.x, q.b.y - p.y) < 14 || this.proy(p, q.a, q.b).d < 10 && this.proy(p, q.a, q.b).t > 0 && this.proy(p, q.a, q.b).t < 1));
+                const lg = q => Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) || 1;
+                const cosQ = (q, L) => Math.abs(((q.b.x - q.a.x) * (L.b.x - L.a.x) + (q.b.y - q.a.y) * (L.b.y - L.a.y)) / (lg(q) * lg(L)));
+                // la punta de la hoja está suelta; vale que empiece ahí el arco (trazo corto que sale de lado) o que la hoja vaya pegada a una pared paralela
+                const libre = (p, propio) => !segs.some(q => {
+                    if (q === propio) return false;
+                    const pega = Math.hypot(q.a.x - p.x, q.a.y - p.y) < 14 || Math.hypot(q.b.x - p.x, q.b.y - p.y) < 14;
+                    if (pega) return !(lg(q) < 0.8 * lg(propio) && cosQ(q, propio) < 0.5);
+                    const r = this.proy(p, q.a, q.b);
+                    return r.d < 10 && r.t > 0 && r.t < 1 && cosQ(q, propio) < 0.9;
+                });
                 segs.forEach(L => {
                     if (fuera.has(L) || L.col === 'verde') return;
                     const R = Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y);
@@ -2249,10 +2279,12 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         if (!W || !libre(T, L)) return;
                         // arco: trazos cortos (o uno curvo) a distancia ~R de la bisagra
                         const hx0 = (T.x - H.x) / R, hy0 = (T.y - H.y) / R;
-                        const enGiro = p => { const d = Math.hypot(p.x - H.x, p.y - H.y) || 1; return d > Math.min(R - 7, 0.62 * R) && d < Math.max(R + 7, 1.25 * R) && ((p.x - H.x) * hx0 + (p.y - H.y) * hy0) / d > -0.2; };
+                        const enGiro = p => { const d = Math.hypot(p.x - H.x, p.y - H.y) || 1; return d > Math.min(R - 7, 0.62 * R) && d < Math.max(R + 9, 1.5 * R) && ((p.x - H.x) * hx0 + (p.y - H.y) * hy0) / d > -0.2; };
+                        // un tramo recto del arco va de lado (tangente), no hacia la bisagra: así no se come la hoja de otra puerta
+                        const tangente = q => { const mx = (q.a.x + q.b.x) / 2 - H.x, my = (q.a.y + q.b.y) / 2 - H.y; return Math.abs(((q.b.x - q.a.x) * mx + (q.b.y - q.a.y) * my) / (lg(q) * (Math.hypot(mx, my) || 1))) < 0.4; };
                         const sobreArco = c => c.col !== 'verde' && c.t.puntos.every(enGiro);
                         const arco = cortos.filter(c => !fueraC.has(c) && sobreArco(c));
-                        const largos = segs.filter(q => q !== L && !fuera.has(q) && q.col !== 'verde' && [q.a, q.b].every(enGiro) && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < R);
+                        const largos = segs.filter(q => q !== L && !fuera.has(q) && q.col !== 'verde' && [q.a, q.b].every(enGiro) && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < R && tangente(q));
                         const pts = [].concat(...arco.map(c => c.t.puntos));
                         largos.forEach(q => pts.push(q.a, q.b));
                         if (pts.length < 4 || (arco.length + largos.length < 2 && !arco.some(c => this.largo(c.t.puntos) > 0.5 * R))) return;
@@ -6626,7 +6658,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v49</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v50</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
