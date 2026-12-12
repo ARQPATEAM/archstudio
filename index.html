@@ -2087,7 +2087,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     // pegada a una cocina: los tramos que comparte con ella son la encimera
                     let coc = null, clase = 'encimera';
                     // pegada a un baño y con la bañera / plato de ducha dibujado dentro
-                    if (false && (aparatos || []).some(t => { const b = this.bbox(t.puntos); return this.dentro({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, c.poly); })) {
+                    if ((aparatos || []).some(t => { const b = this.bbox(t.puntos); return this.dentro({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, c.poly); })) {
                         coc = cs.find(o => o !== c && /^B/.test(etiqueta(o) || '') && o.tramos.some(k => c.tramos.includes(k))); clase = 'banera';
                     }
                     if (!coc) { coc = cs.find(o => o !== c && /^(C|SC)/.test(etiqueta(o) || '') && o.tramos.some(k => c.tramos.includes(k))); clase = 'encimera'; }
@@ -6207,7 +6207,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v36</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v37</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
