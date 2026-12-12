@@ -6294,7 +6294,11 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 const v = this.getActual();
                 if (!v) return alert('Selecciona un expediente primero.');
 
-                const nombreCarpetaExp = v.id + '_' + (v.cliente || 'cliente').replace(/[^a-zA-Z0-9_-]/g, '_');
+                const nombreCarpetaExp = (() => {
+                    const a = this.partirAdreca(v), tit = s => String(s || '').toLowerCase().replace(/(^|[\s'·-])(\p{L})/gu, (m, p, c) => p + c.toUpperCase());
+                    const calle = [tit(a.nom).replace(/(?!^)\b(De|Del|La|Les|El|Els|I|Y|L'|D')(?=[\s]|$|(?<=')\S)/g, w => w.toLowerCase()), a.num || v.dirNum].filter(Boolean).join(' ').replace(/[\\/:*?"<>|.,]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    return calle ? `${v.id}_${calle}` : String(v.id);
+                })();
                 const ref = (v.catastro || '').trim().toUpperCase();
                 const urlCatastro = ref.length >= 14 ? `https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCConDatos.aspx?del=${ref.substring(0,2)}&mun=${ref.substring(2,5)}&RefC=${ref}` : '';
 
@@ -6607,7 +6611,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v47</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v48</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
