@@ -6319,7 +6319,6 @@ Observaciones: ${v.amianto.obs}
                 let croquisPdf = [];
                 try { croquisPdf = await this.pdfsCroquisPlantilla(v); } catch (err) { console.warn('Croquis', err); }
                 const pdfsFotos = [];
-                if (/CEE/i.test(v.encargo || '') && !/LOCAL/i.test(v.tipoInmueble || '')) { try { pdfsFotos.push({ nombre: `Justificacio_demanda_ACS_${v.id}.pdf`, blob: await CEX.justificacioACS(this, v) }); } catch (err) { console.warn('ACS', err); } }
                 if (/C[ée]dula/i.test(v.encargo || '')) { try { pdfsFotos.push({ nombre: `Declaracio_antiguitat_RE800_${v.id}.pdf`, blob: await this.declaracioAntiguitat(v) }); } catch (err) { console.warn('RE800', err); } }
                 if (v.situacion && v.situacion.url) { try { pdfsFotos.push({ nombre: `Plano_situacion_${v.id}.jpg`, blob: await (await fetch(v.situacion.url)).blob() }); } catch (err) { console.warn('situación', err); } }
                 for (const [uso, nom] of [['cee', 'CEE'], ['amianto', 'Amianto']]) { try { const b = await this.pdfFotos(uso, v); if (b) pdfsFotos.push({ nombre: `Fotos_${nom}_${v.id}.pdf`, blob: b }); } catch (err) { console.warn('PDF fotos', err); } }
@@ -6600,7 +6599,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v45</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v46</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
