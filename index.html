@@ -6334,6 +6334,8 @@ Observaciones: ${v.amianto.obs}
                 if (/C[ée]dula/i.test(v.encargo || '')) { try { pdfsFotos.push({ nombre: `Declaracio_antiguitat_RE800_${v.id}.pdf`, blob: await this.declaracioAntiguitat(v) }); } catch (err) { console.warn('RE800', err); } }
                 if (v.situacion && v.situacion.url) { try { pdfsFotos.push({ nombre: `Plano_situacion_${v.id}.jpg`, blob: await (await fetch(v.situacion.url)).blob() }); } catch (err) { console.warn('situación', err); } }
                 for (const [uso, nom] of [['cee', 'CEE'], ['amianto', 'Amianto']]) { try { const b = await this.pdfFotos(uso, v); if (b) pdfsFotos.push({ nombre: `Fotos_${nom}_${v.id}.pdf`, blob: b }); } catch (err) { console.warn('PDF fotos', err); } }
+                let jsonExp = '';
+                try { jsonExp = JSON.stringify({ formato: 'archstudio-expediente-1', visita: v }); } catch (err) { console.warn('json', err); }
                 const fotosProcesadas = [];
                 if (v.fotos && v.fotos.length > 0) {
                     for (let i = 0; i < v.fotos.length; i++) {
@@ -6356,22 +6358,25 @@ Observaciones: ${v.amianto.obs}
                             await writable.close();
                         };
 
-                        await escribirArchivo(dirExp, 'Datos_Expediente.txt', resumenTexto);
-                        await escribirArchivo(dirExp, `Informe_Resumen_${v.id}.html`, informeHtml);
+                        const dirDatos = await dirExp.getDirectoryHandle('Datos_expediente', { create: true });
+                        const dirPlanos = await dirExp.getDirectoryHandle('Planos', { create: true });
+                        await escribirArchivo(dirDatos, 'Datos_Expediente.txt', resumenTexto);
+                        await escribirArchivo(dirDatos, `Datos_${v.id}.json`, jsonExp);
+                        await escribirArchivo(dirDatos, `Informe_Resumen_${v.id}.html`, informeHtml);
                         await escribirArchivo(dirExp, wordFilename, wordBlob);
                         if (accesoCatastroHtml) {
-                            await escribirArchivo(dirExp, `Catastro_Ficha_${ref}.html`, accesoCatastroHtml);
+                            await escribirArchivo(dirDatos, `Catastro_Ficha_${ref}.html`, accesoCatastroHtml);
                         }
                         if (fichaReg) await escribirArchivo(dirExp, fichaNombre, fichaReg.blob);
                         if (cexArchivo) await escribirArchivo(dirExp, `CE3X_${v.id}.cex`, cexArchivo);
                         if (planoRes && planoRes.pdf) {
-                            await escribirArchivo(dirExp, `Plano_${v.id}.pdf`, planoRes.pdf);
-                            for (const d of planoRes.dxf) await escribirArchivo(dirExp, d.nombre, d.blob);
+                            await escribirArchivo(dirPlanos, `Plano_${v.id}.pdf`, planoRes.pdf);
+                            for (const d of planoRes.dxf) await escribirArchivo(dirPlanos, d.nombre, d.blob);
                         }
-                        if (planoRes && !planoRes.pdf && planoRes.avisos.length) await escribirArchivo(dirExp, 'Plano_NO_generado.txt', 'No se ha podido generar el plano a escala (PDF/DXF):\n- ' + planoRes.avisos.join('\n- '));
+                        if (planoRes && !planoRes.pdf && planoRes.avisos.length) await escribirArchivo(dirPlanos, 'Plano_NO_generado.txt', 'No se ha podido generar el plano a escala (PDF/DXF):\n- ' + planoRes.avisos.join('\n- '));
 
-                        for (const pf of pdfsFotos) await escribirArchivo(dirExp, pf.nombre, pf.blob);
-                        for (const pf of croquisPdf) await escribirArchivo(dirExp, pf.nombre, pf.blob);
+                        for (const pf of pdfsFotos) await escribirArchivo(/^Plano_/.test(pf.nombre) ? dirPlanos : dirExp, pf.nombre, pf.blob);
+                        for (const pf of croquisPdf) await escribirArchivo(dirPlanos, pf.nombre, pf.blob);
                         if (fotosProcesadas.length > 0) {
                             const dirFotos = await dirExp.getDirectoryHandle('Fotografias_10x15_50ppp', { create: true });
                             for (const f of fotosProcesadas) {
@@ -6388,22 +6393,24 @@ Observaciones: ${v.amianto.obs}
 
                 const zip = new JSZip();
                 const rutaExpediente = zip.folder(nombreCarpetaExp);
-                rutaExpediente.file('Datos_Expediente.txt', resumenTexto);
-                rutaExpediente.file(`Informe_Resumen_${v.id}.html`, informeHtml);
+                const zDatos = rutaExpediente.folder('Datos_expediente'), zPlanos = rutaExpediente.folder('Planos');
+                zDatos.file('Datos_Expediente.txt', resumenTexto);
+                zDatos.file(`Datos_${v.id}.json`, jsonExp);
+                zDatos.file(`Informe_Resumen_${v.id}.html`, informeHtml);
                 rutaExpediente.file(wordFilename, wordBlob);
                 if (accesoCatastroHtml) {
-                    rutaExpediente.file(`Catastro_Ficha_${ref}.html`, accesoCatastroHtml);
+                    zDatos.file(`Catastro_Ficha_${ref}.html`, accesoCatastroHtml);
                 }
                 if (fichaReg) rutaExpediente.file(fichaNombre, fichaReg.blob);
                 if (cexArchivo) rutaExpediente.file(`CE3X_${v.id}.cex`, cexArchivo);
                 if (planoRes && planoRes.pdf) {
-                    rutaExpediente.file(`Plano_${v.id}.pdf`, planoRes.pdf);
-                    planoRes.dxf.forEach(d => rutaExpediente.file(d.nombre, d.blob));
+                    zPlanos.file(`Plano_${v.id}.pdf`, planoRes.pdf);
+                    planoRes.dxf.forEach(d => zPlanos.file(d.nombre, d.blob));
                 }
-                if (planoRes && !planoRes.pdf && planoRes.avisos.length) rutaExpediente.file('Plano_NO_generado.txt', 'No se ha podido generar el plano a escala (PDF/DXF):\n- ' + planoRes.avisos.join('\n- '));
+                if (planoRes && !planoRes.pdf && planoRes.avisos.length) zPlanos.file('Plano_NO_generado.txt', 'No se ha podido generar el plano a escala (PDF/DXF):\n- ' + planoRes.avisos.join('\n- '));
 
-                pdfsFotos.forEach(pf => rutaExpediente.file(pf.nombre, pf.blob));
-                croquisPdf.forEach(pf => rutaExpediente.file(pf.nombre, pf.blob));
+                pdfsFotos.forEach(pf => (/^Plano_/.test(pf.nombre) ? zPlanos : rutaExpediente).file(pf.nombre, pf.blob));
+                croquisPdf.forEach(pf => zPlanos.file(pf.nombre, pf.blob));
                 if (fotosProcesadas.length > 0) {
                     const carpetaFotos = rutaExpediente.folder('Fotografias_10x15_50ppp');
                     for (const f of fotosProcesadas) {
@@ -6486,6 +6493,14 @@ Observaciones: ${v.amianto.obs}
                 r.onload = (ev) => {
                     try {
                         const d = JSON.parse(ev.target.result);
+                        if (d && d.formato === 'archstudio-expediente-1' && d.visita) {
+                            if (!confirm(`¿Añadir el expediente ${d.visita.id} a la lista? (si ya existe, se sustituye)`)) return;
+                            this.visitas = this.visitas.filter(x => x.id !== d.visita.id);
+                            this.visitas.unshift(d.visita);
+                            this.guardar(); this.renderListaVisitas(); this.seleccionarVisita(d.visita.id);
+                            alert('Expediente cargado.');
+                            return;
+                        }
                         this.visitas = Array.isArray(d) ? d : (d.visitas || []);
                         if (!Array.isArray(d) && d.letras) { try { localStorage.setItem('archstudio_letras_v1', JSON.stringify(d.letras)); } catch (e) { } }
                         this.guardar();
@@ -6611,7 +6626,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v48</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v49</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
