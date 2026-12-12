@@ -1380,6 +1380,7 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                     tr.forEach(t => {
                         // paredes del garaje / trastero: las que tocan la vivienda son particiones; las demás no son envolvente
                         if (t.tipo === 'muro' && nhIds.has(t.id)) {
+                            if (!habIds.has(t.id) && t.longitud > 0) ests.filter(e => esNH(e) && (e.tramos || []).includes(t.id)).forEach(e => { e._ext = (e._ext || 0) + t.longitud; });
                             if (habIds.has(t.id) && t.longitud > 0) partV.push({ n: `${prefPlanta}PART${partV.length + 1}`, L: t.longitud, nombre: (ests.find(e => esNH(e) && (e.tramos || []).includes(t.id)) || {}).nombre });
                             return;
                         }
@@ -1427,18 +1428,24 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                     });
                 });
                 // suelo de la vivienda encima del garaje / trastero: partición interior horizontal inferior (como en tus CE3X)
-                nhPlanta.forEach((pl, ih) => {
-                    if (!pl || !pl.nh.length) return;
+                nhPlanta.forEach((np, ih) => {
+                    if (!np || !np.nh.length) return;
                     const arriba = nhPlanta.slice(ih + 1).find(o => o && o.hab.length);
                     if (!arriba) return;
                     const supArriba = arriba.hab.reduce((a, e) => a + (e.sup > 0 ? +e.sup : (e.supCalc > 0 ? +e.supCalc : 0)), 0);
                     let resto = supArriba > 0 ? supArriba : Infinity;
-                    pl.nh.forEach(e => {
+                    np.nh.forEach(e => {
                         const A = Math.min(resto, e.sup > 0 ? +e.sup : (e.supCalc > 0 ? +e.supCalc : 0));
                         if (!(A > 0)) return;
                         resto -= A;
                         const nom = String(e.nombre || 'GARATGE').toUpperCase().slice(0, 20);
-                        cerr.push([nom, 'Partición Interior', this.sup(A), { $f: 2.17 }, { $f: 333.0 }, 'Garaje/espacio enterrado', 'Por defecto', 'Sin patrón', 'Por defecto', [{ $s: '' }, { $s: '' }, { $s: '' }], 'Edificio Objeto', { $s: 'horizontal inferior' }]);
+                        const vacio = [{ $s: '' }, { $s: '' }, { $s: '' }];
+                        const forj = pl.composiciones.find(c => /FORJAT\s*P\.?\s*KING|PARKING|GARATGE/i.test(c[0]));
+                        if (forj) {
+                            // como en tu CEE 12625: estimadas, ligeramente ventilado, Aue (paredes del garaje al exterior) y Aiu (techo del garaje)
+                            const Aiu = e.sup > 0 ? +e.sup : (e.supCalc > 0 ? +e.supCalc : A), Aue = (e._ext || 0) * (altura || 2.5);
+                            cerr.push([nom, 'Partición Interior', this.sup(A), { $f: forj[1] }, { $f: forj[2] }, 'Garaje/espacio enterrado', 'Estimadas', 'Sin patrón', 'Estimadas', ['', 'Ligeramente Ventilado', this.num(Aue || Aiu), this.num(Aiu), 'Conocida', false, '', forj[0]], ...vacio, 'Edificio Objeto', { $s: 'horizontal inferior' }]);
+                        } else cerr.push([nom, 'Partición Interior', this.sup(A), { $f: 2.17 }, { $f: 333.0 }, 'Garaje/espacio enterrado', 'Por defecto', 'Sin patrón', 'Por defecto', [], ...vacio, 'Edificio Objeto', { $s: 'horizontal inferior' }]);
                         rell.push(`Partición horizontal sobre ${nom}: ${this.sup(A)} m²`);
                     });
                 });
@@ -6386,7 +6393,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v40</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v41</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
