@@ -1559,6 +1559,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
             zonaPlantilla(t) {
                 const P = this.PLANTILLA, b = this.bbox(t.puntos), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
                 if (cx >= P.franja.x0 - 4 && cx <= P.franja.x1 + 6 && cy >= P.franja.y0 - 30 && cy <= P.franja.y1 + 4) return 'franja';
+                if (cx <= P.franja.x1 + 6 && cy > P.franja.y1 + 4) return 'leyenda';   // círculos de la leyenda (S, C, SC…)
                 if (cx >= P.orient.x0 - 4 && cx <= P.orient.x1 + 4 && cy >= P.orient.y0 - 4 && cy <= P.orient.y1 + 4) return 'orient';
                 return null;
             },
@@ -1626,7 +1627,9 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     return r.chars.map(c => /[0-9]/.test(c.c) ? c.c : ((LETRAS.caracter(c.t, DIG) || {}).c || '')).join('');
                 };
                 if (!comas.length) return leerD(it);
-                const xc = (comas[0].b.x0 + comas[0].b.x1) / 2, resto = it.filter(o => !comas.includes(o));
+                // rayita pequeña encima de otra cifra (el palito cruzado del 7): no es una cifra
+                const pegada = o => Math.max(o.b.w, o.b.h) < 0.45 * Hd && it.some(q => q !== o && Math.max(q.b.w, q.b.h) >= Hd * 0.8 && (o.b.x0 + o.b.x1) / 2 > q.b.x0 && (o.b.x0 + o.b.x1) / 2 < q.b.x1 && (o.b.y0 + o.b.y1) / 2 > q.b.y0 && (o.b.y0 + o.b.y1) / 2 < q.b.y1);
+                const xc = (comas[0].b.x0 + comas[0].b.x1) / 2, resto = it.filter(o => o !== comas[0] && !pegada(o));   // solo la primera es la coma (el palo de un 4 también lo parece)
                 const izq = resto.filter(o => (o.b.x0 + o.b.x1) / 2 < xc), der = resto.filter(o => (o.b.x0 + o.b.x1) / 2 >= xc);
                 const a = leerD(izq), b = leerD(der);
                 return b ? (a || '0') + ',' + b : a;
@@ -1651,15 +1654,49 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 const ang = Math.atan2(B.x - A.x, -(B.y - A.y)) * 180 / Math.PI;
                 return Math.round(((ang % 360) + 360) % 360);
             },
+            // el trazo da casi toda la vuelta a su centro (círculo dibujado sin cerrar del todo)
+            arcoCerrado(pts, bb) {
+                const cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2, n = 24, vis = new Array(n).fill(false);
+                pts.forEach(p => { const a = Math.atan2((p.y - cy) / (bb.h || 1), (p.x - cx) / (bb.w || 1)); vis[Math.floor(((a + Math.PI) / (2 * Math.PI)) * n) % n] = true; });
+                return vis.filter(Boolean).length >= 0.75 * n;
+            },
+            // esquinas del rectángulo envolvente por las que pasa el trazo: 4 en un rectángulo dibujado, 0 en un óvalo
+            esquinas(pts, bb) {
+                const r = 0.15 * Math.min(bb.w, bb.h) + 1.5;
+                return [[bb.x0, bb.y0], [bb.x1, bb.y0], [bb.x0, bb.y1], [bb.x1, bb.y1]].filter(([x, y]) => pts.some(p => Math.hypot(p.x - x, p.y - y) < r)).length;
+            },
+            // "H" + número dentro del círculo: dos palos verticales unidos por uno horizontal, y a la derecha el número
+            letraH(tr) {
+                const info = tr.map(t => { const b = this.bbox(t.puntos), P0 = t.puntos[0], P1 = t.puntos[t.puntos.length - 1], ch = Math.hypot(P1.x - P0.x, P1.y - P0.y); return { t, b, recta: ch > 0.8 * this.largo(t.puntos) - 1 }; });
+                const alto = Math.max(...info.map(i => i.b.h));
+                const vert = info.filter(i => i.recta && i.b.h > 0.4 * alto && i.b.h > 2.5 * i.b.w).sort((a, b) => a.b.x0 - b.b.x0);
+                const hor = info.filter(i => i.recta && i.b.w > 2 * i.b.h && i.b.w >= 3);
+                for (const h of hor) {
+                    const izq = vert.filter(v => Math.abs((v.b.x0 + v.b.x1) / 2 - h.b.x0) < 3.5 && h.b.y0 > v.b.y0 && h.b.y1 < v.b.y1);
+                    const der = vert.filter(v => Math.abs((v.b.x0 + v.b.x1) / 2 - h.b.x1) < 3.5 && h.b.y0 > v.b.y0 - 2 && h.b.y1 < v.b.y1 + 2 && !izq.includes(v));
+                    if (!izq.length || !der.length) continue;
+                    const xd = Math.max(...der.map(v => v.b.x1));
+                    const resto = info.filter(i => i !== h && !izq.includes(i) && !der.includes(i) && i.b.x0 > xd - 1);
+                    if (!resto.length) return 'H';
+                    let d = '';
+                    try { d = (LETRAS.caracter(resto.map(i => i.t.puntos.map(p => [p.x, p.y])), ['1', '2', '3', '4', '5']) || {}).c || ''; } catch (e) { }
+                    if (!d && resto.length === 1 && resto[0].recta) d = '1';
+                    return 'H' + d;
+                }
+                return null;
+            },
             trocear(hoja) {
-                const segs = [], cortos = [], circulos = [];
+                const segs = [], cortos = [], circulos = [], aparatos = [];
                 (hoja.trazos || []).forEach(t => {
                     if (t.tipo !== 'lapiz' || !t.puntos || t.puntos.length < 2 || t.color === '#ffffff') return;
                     if (hoja.plantilla && this.zonaPlantilla(t)) return;
                     if (!t.id) t.id = 'k' + Math.random().toString(36).slice(2, 9);
                     const col = this.colorDe(t.color), bb = this.bbox(t.puntos), L = this.largo(t.puntos);
                     const P0 = t.puntos[0], P1 = t.puntos[t.puntos.length - 1], D = Math.max(bb.w, bb.h);
-                    if (D > 18 && D < 110 && Math.min(bb.w, bb.h) > 0.55 * D && Math.hypot(P1.x - P0.x, P1.y - P0.y) < 0.35 * D && L > 2.2 * D && L < 4.6 * D) { circulos.push(bb); return; }
+                    const gap = Math.hypot(P1.x - P0.x, P1.y - P0.y);
+                    if (D > 18 && D < 110 && Math.min(bb.w, bb.h) > 0.55 * D && L < 4.6 * D && ((gap < 0.35 * D && L > 2.2 * D) || (gap < 0.75 * D && L > 1.75 * D && this.arcoCerrado(t.puntos, bb)))) { bb.src = t.id; circulos.push(bb); return; }
+                    // lazo cerrado grande que no es círculo de estancia (bañera, plato de ducha, lavabo…): es un aparato, no pared
+                    if (D > 18 && D < 140 && gap < 0.3 * D && L > 2 * D && this.esquinas(t.puntos, bb) <= 1) { aparatos.push(t); return; }
                     if (Math.max(bb.w, bb.h) < 42 || (L > 0 && Math.max(bb.w, bb.h) < 60 && L > 3.2 * Math.max(bb.w, bb.h))) { cortos.push({ t, col, bb }); return; }
                     const simp = this.dp(t.puntos, Math.max(5, 0.035 * L));
                     let usados = 0;
@@ -1672,17 +1709,30 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 // lo escrito dentro de un círculo es la letra de la estancia: no es una cota
                 const dentroC = (c, b) => c.bb.x0 >= b.x0 - 4 && c.bb.x1 <= b.x1 + 4 && c.bb.y0 >= b.y0 - 4 && c.bb.y1 <= b.y1 + 4;
                 const fuera = cortos.filter(c => !circulos.some(b => dentroC(c, b)));
+                circulos.filter(b => b.aparato).forEach(b => { cortos.filter(c => dentroC(c, b)).forEach(c => aparatos.push(c.t)); });
                 // la inicial de la estancia dentro del círculo
                 circulos.forEach(b => {
                     const tr = cortos.filter(c => dentroC(c, b)).map(c => c.t);
                     b.x = (b.x0 + b.x1) / 2; b.y = (b.y0 + b.y1) / 2; b.trazos = tr;
                     b.letra = '';
                     if (tr.length) try {
-                        const r = LETRAS.leer(tr.map(t => t.puntos.map(p => [p.x, p.y])), ['S', 'C', 'B', 'H', 'R', 'P', 'A', 'T', 'D']);
+                        const r = LETRAS.leer(tr.map(t => t.puntos.map(p => [p.x, p.y])), hoja.plantilla ? ['S', 'C', 'B', 'H', 'R', 'A'] : ['S', 'C', 'B', 'H', 'R', 'P', 'A', 'T', 'D']);
                         // la primera es letra; detrás puede ir un número (H1, H2…) o la P de AP
                         b.letra = r.chars.map((c, i) => i === 0 ? c.c : (LETRAS.caracter(c.t, ['P', '1', '2', '3', '4', '5', '6', '7', '8', '9']) || {}).c || '').join('');
+                        const h = this.letraH(tr); if (h) b.letra = h;
                     } catch (e) { console.warn(e); }
                 });
+                // un círculo sin una letra válida dentro (lavabo, fogón dibujado con un circulito) es un aparato
+                const LETRA_OK = /^(S|SC|C|B|R|AP|H[1-9]?)$/;
+                const lectC = hoja.lecturas || {};
+                const sinLetra = circulos.filter(b => {
+                    if (LETRA_OK.test(b.letra) || lectC['C' + b.trazos.map(t => t.id).sort().join('|')] != null) return false;
+                    const D = Math.max(b.w, b.h), dentro = b.trazos.filter(t => { const q = this.bbox(t.puntos); return Math.max(q.w, q.h) >= 0.25 * D; });
+                    if (!dentro.length) return true;
+                    const q = this.bbox([].concat(...dentro.map(t => t.puntos)));
+                    return Math.max(q.w, q.h) < 0.3 * D;
+                });
+                sinLetra.forEach(b => { b.aparato = true; });
                 // una raya recta y corta que arranca en una pared no es un número: es una hoja de puerta o un trozo de pared
                 const quedan = [];
                 fuera.forEach(c => {
@@ -1692,7 +1742,9 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (toca && c.col !== 'verde') segs.push({ a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, col: c.col, src: c.t.id, corta: true });
                     else quedan.push(c);
                 });
-                return { segs, cortos: quedan, circulos };
+                // el lazo de un círculo-aparato también se dibuja como aparato
+                (hoja.trazos || []).forEach(t => { if (t.tipo === 'lapiz' && circulos.some(b => b.aparato && b.src === t.id)) aparatos.push(t); });
+                return { segs, cortos: quedan, circulos: circulos.filter(b => !b.aparato), aparatos };
             },
             palabras(cortos, hoja, lineas) {
                 const n = cortos.length, padre = cortos.map((_, i) => i);
@@ -2012,24 +2064,30 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 });
                 return fuera;
             },
-            encimeras(segs, circulos) {
+            encimeras(segs, circulos, aparatos) {
                 // dibujo de prueba: caras con los segmentos actuales
                 const copia = segs.filter(s => s.col !== 'verde').map(s => ({ a: { ...s.a }, b: { ...s.b }, col: s.col, src: s.src }));
                 const limp = this.limpiar(copia, null), tr = this.partir(limp), cs = this.caras(tr);
                 const etiqueta = c => { const o = circulos.find(b => this.dentro(b, c.poly)); return o ? String(o.letra || '?').toUpperCase() : null; };
-                const fuera = new Set();
+                const fuera = new Set(); fuera.zonas = [];
                 cs.forEach(c => {
                     if (etiqueta(c) !== null) return;
                     let Lmax = 0; for (let i = 0; i < c.poly.length; i++) { const p = c.poly[i], q = c.poly[(i + 1) % c.poly.length]; Lmax = Math.max(Lmax, Math.hypot(q.x - p.x, q.y - p.y)); }
                     const ancho = c.area / (Lmax || 1);
                     if (!(ancho <= 110 && ancho <= 0.45 * Lmax)) return;
                     // pegada a una cocina: los tramos que comparte con ella son la encimera
-                    const coc = cs.find(o => o !== c && /^(C|SC)/.test(etiqueta(o) || '') && o.tramos.some(k => c.tramos.includes(k)));
+                    let coc = null, clase = 'encimera';
+                    // pegada a un baño y con la bañera / plato de ducha dibujado dentro
+                    if ((aparatos || []).some(t => { const b = this.bbox(t.puntos); return this.dentro({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, c.poly); })) {
+                        coc = cs.find(o => o !== c && /^B/.test(etiqueta(o) || '') && o.tramos.some(k => c.tramos.includes(k))); clase = 'banera';
+                    }
+                    if (!coc) { coc = cs.find(o => o !== c && /^(C|SC)/.test(etiqueta(o) || '') && o.tramos.some(k => c.tramos.includes(k))); clase = 'encimera'; }
                     if (!coc) return;
+                    fuera.zonas.push(c.poly);
                     const comp = c.tramos.filter(k => coc.tramos.includes(k)).map(k => tr[k]);
                     segs.forEach(s => {
                         const m = { x: (s.a.x + s.b.x) / 2, y: (s.a.y + s.b.y) / 2 };
-                        if (comp.some(t => { const r = this.proy(m, t.a, t.b); return r.d < 8 && r.t > -0.05 && r.t < 1.05; })) fuera.add(s);
+                        if (comp.some(t => { const r = this.proy(m, t.a, t.b); return r.d < 8 && r.t > -0.05 && r.t < 1.05; })) { fuera.add(s); s._clase = clase; }
                     });
                 });
                 return fuera;
@@ -2038,15 +2096,17 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 const tro = this.trocear(hoja);
                 const lect = hoja.lecturas || {};
                 tro.circulos.forEach(c => { c.key = 'C' + (c.trazos || []).map(t => t.id).sort().join('|'); if (lect[c.key] != null) { c.letra = lect[c.key]; c.corregido = true; } });
+                tro.circulos.forEach(c => { c.valida = !!c.corregido || /^(S|SC|C|B|R|AP|H[1-9]?)$/.test(String(c.letra || '').toUpperCase()); });
+                tro.circulos.sort((a, b) => b.valida - a.valida);   // en una estancia manda el círculo con una letra válida
                 const dp = this.detectarPuertas(tro.segs, tro.cortos);
                 const cortos = tro.cortos.filter(c => !dp.fueraC.has(c));
                 let segs = tro.segs.filter(q => !dp.fuera.has(q));
                 // escaleras y encimeras: se dibujan como líneas finas, no como paredes
-                const detalles = [];
+                const detalles = []; let zonasEnc = [];
                 try {
                     const esc = this.escaleras(segs); segs.filter(q => esc.has(q)).forEach(q => detalles.push({ q, clase: 'escalera' }));
                     segs = segs.filter(q => !esc.has(q));
-                    const enc = this.encimeras(segs, tro.circulos); segs.filter(q => enc.has(q)).forEach(q => detalles.push({ q, clase: 'encimera' }));
+                    const enc = this.encimeras(segs, tro.circulos, tro.aparatos); zonasEnc = enc.zonas || []; segs.filter(q => enc.has(q)).forEach(q => detalles.push({ q, clase: q._clase || 'encimera' }));
                     segs = segs.filter(q => !enc.has(q));
                 } catch (e) { console.warn('detalles', e); }
                 // el hueco de la puerta se cierra con la pared para que la línea siga siendo una sola
@@ -2060,7 +2120,28 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (L > 26 || L > 1.35 * ch + 3) return false;
                     return limpios.some(q => pts.some(p => { const r = this.proy(p, q.a, q.b); return r.d < 4 && r.t > -0.02 && r.t < 1.02; }));
                 };
-                const pal = this.palabras(cortos.filter(c => c.col === 'verde' || !rayita(c)), hoja, limpios);
+                // rayas rectas mucho más largas que las cifras (hoja de puerta, línea suelta): no forman parte de un número
+                const tam = cortos.map(c => Math.max(c.bb.w, c.bb.h)).sort((a, b) => a - b), medT = tam[Math.floor(tam.length / 2)] || 12;
+                const largas = new Set(cortos.filter(c => { const P = c.t.puntos, ch = Math.hypot(P[P.length - 1].x - P[0].x, P[P.length - 1].y - P[0].y); return c.col !== 'verde' && ch > 22 && ch > 2.2 * medT && this.largo(P) < 1.3 * ch + 2; }));
+                largas.forEach(c => { const P = c.t.puntos; detalles.push({ q: { a: P[0], b: P[P.length - 1] }, clase: 'linea' }); });
+                // puntitos dentro de una cifra (el lápiz que toca el papel): no son comas
+                const puntito = c => Math.max(c.bb.w, c.bb.h) < 3 && cortos.some(o => o !== c && Math.max(o.bb.w, o.bb.h) >= 5 && c.bb.x0 >= o.bb.x0 - 0.5 && c.bb.x1 <= o.bb.x1 + 0.5 && c.bb.y0 >= o.bb.y0 - 0.5 && c.bb.y1 <= o.bb.y1 + 0.5);
+                let pal = this.palabras(cortos.filter(c => !largas.has(c) && !puntito(c) && (c.col === 'verde' || !rayita(c))), hoja, limpios);
+                // aparatos dibujados con ceros y ochos (fogones, fregadero, lavabo, inodoro) o dentro de la encimera: no son cotas
+                try {
+                    const porId = {}; cortos.forEach(c => { porId[c.t.id] = c; });
+                    const cerrado = t => { const b = this.bbox(t.puntos), P0 = t.puntos[0], P1 = t.puntos[t.puntos.length - 1], D = Math.max(b.w, b.h); return D >= 3 && Math.hypot(P1.x - P0.x, P1.y - P0.y) < 0.4 * D && this.largo(t.puntos) > 1.6 * D; };
+                    pal = pal.filter(w => {
+                        if (w.col === 'verde' || w.corregido) return true;
+                        const trs = w.key.split('|').map(k => porId[k]).filter(Boolean).map(c => c.t);
+                        const ap = trs.length && trs.every(cerrado) && !/^(80|800)$/.test(String(w.texto).replace(/\D/g, ''));
+                        const enEnc = zonasEnc.some(poly => this.dentro({ x: w.x, y: w.y }, poly));
+                        if (!ap && !enEnc) return true;
+                        trs.forEach(t => tro.aparatos.push(t));
+                        return false;
+                    });
+                } catch (e) { console.warn('aparatos', e); }
+                [...new Set(tro.aparatos)].forEach(t => { const q = this.dp(t.puntos, 1.2); for (let i = 0; i < q.length - 1; i++) detalles.push({ q: { a: q[i], b: q[i + 1] }, clase: 'aparato' }); });
                 const viejos = (hoja.trazos || []).filter(t => t.auto);
                 const id = () => 'a' + Math.random().toString(36).slice(2, 9);
                 const muros = tramos.map(s => ({ id: id(), tipo: 'muro', auto: true, clase: this.CLASE[s.col] || 'interior', x1: s.a.x, y1: s.a.y, x2: s.b.x, y2: s.b.y, longitud: null, padre: s.padre }));
@@ -2183,6 +2264,11 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 const nombreDe = l => { l = String(l || '').toUpperCase(); if (/^H/.test(l)) { const n = parseInt(l.slice(1), 10); return 'HABITACIÓ ' + (n > 0 ? n : ++nH); } return NOMBRE[l] || NOMBRE[l[0]] || ''; };
                 const estancias = caras.map(c => {
                     const circ = tro.circulos.find(o => this.dentro(o, c.poly));
+                    // otro círculo sin letra válida en la misma estancia: es un aparato (lavabo, fogón…)
+                    if (circ && circ.valida) tro.circulos.filter(o => o !== circ && !o.valida && !o.aparatoHecho && this.dentro(o, c.poly)).forEach(o => {
+                        o.aparatoHecho = true;
+                        (hoja.trazos || []).filter(t => t.id === o.src).concat(o.trazos || []).forEach(t => { const q = this.dp(t.puntos, 1.2); for (let i = 0; i < q.length - 1; i++) detalles.push({ q: { a: q[i], b: q[i + 1] }, clase: 'aparato' }); });
+                    });
                     const p = circ ? { x: circ.x, y: circ.y + (circ.y1 - circ.y0) / 2 + 14 } : this.centro(c.poly);
                     const v = viejasE.find(e => this.dentro(e, c.poly));
                     const nombreAuto = circ ? nombreDe(circ.letra) : '';
@@ -2658,8 +2744,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const nom = String(e.nombre || '').toUpperCase();
                     const esBano = /BANY|BAÑO|BANO|ASEO|LAVABO|\bWC\b|LAVAB/.test(nom), esCocina = /CUINA|COCINA/.test(nom);
                     if (!esBano && !esCocina) return;
-                    // si David ya ha dibujado la encimera, no se pone otra
-                    if (esCocina && (hoja.trazos || []).some(t => t.tipo === 'detalle' && t.clase === 'encimera' && CROQUIS.dentro({ x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2 }, e.poly.map(([x, y]) => ({ x, y }))))) return;
+                    // si David ya ha dibujado la encimera o los aparatos, no se pone otra
+                    if ((hoja.trazos || []).some(t => t.tipo === 'detalle' && (t.clase === 'aparato' || (esCocina && t.clase === 'encimera')) && CROQUIS.dentro({ x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2 }, e.poly.map(([x, y]) => ({ x, y }))))) return;
                     const face = e.poly.map(([x, y]) => g.aReal(x, y)); face.push(face[0]);
                     let libre = PC.difference([face], envol);
                     if (!libre.length) return;
@@ -6093,7 +6179,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v34</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v35</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
