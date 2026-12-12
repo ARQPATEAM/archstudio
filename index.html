@@ -1782,8 +1782,17 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         });
                         const arriba = base.map(t => t.map(([x, y]) => [-y, x]));   // deshace el giro de un texto escrito hacia arriba
                         // se lee de las dos maneras; la que encaja con la pared lleva ventaja
-                        r = LETRAS.leer(base);
-                        const r2 = LETRAS.leer(arriba);
+                        // en la plantilla, fuera de las ventanas, solo se escriben cotas: todo son cifras
+                        const DIG = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+                        const cifras = rr => {
+                            if (!hoja.plantilla || g[0].col === 'verde') return rr;
+                            rr.chars.forEach(c => { if (!/[0-9,]/.test(c.c)) { const k = LETRAS.caracter(c.t, DIG); if (k) { c.c = k.c; c.d = k.d; } } });
+                            rr.chars = rr.chars.filter((c, i, a) => c.c !== ',' || (i > 0 && i < a.length - 1 && !a.slice(i + 1).some(o => o.c === ',')));   // comas sueltas: puntitos
+                            rr.texto = rr.chars.map(c => c.c).join('');
+                            return rr;
+                        };
+                        r = cifras(LETRAS.leer(base));
+                        const r2 = cifras(LETRAS.leer(arriba));
                         const ventaja = pared === 'v' ? 0.6 : pared === 'h' ? 1.6 : (bb.h > 1.5 * bb.w && g.length > 1 ? 0.8 : 1.1);
                         if (media(r2) * ventaja < media(r)) { r2.girado = true; r = r2; }
                     } catch (e) { console.warn(e); }
@@ -2078,7 +2087,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     // pegada a una cocina: los tramos que comparte con ella son la encimera
                     let coc = null, clase = 'encimera';
                     // pegada a un baño y con la bañera / plato de ducha dibujado dentro
-                    if ((aparatos || []).some(t => { const b = this.bbox(t.puntos); return this.dentro({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, c.poly); })) {
+                    if (false && (aparatos || []).some(t => { const b = this.bbox(t.puntos); return this.dentro({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, c.poly); })) {
                         coc = cs.find(o => o !== c && /^B/.test(etiqueta(o) || '') && o.tramos.some(k => c.tramos.includes(k))); clase = 'banera';
                     }
                     if (!coc) { coc = cs.find(o => o !== c && /^(C|SC)/.test(etiqueta(o) || '') && o.tramos.some(k => c.tramos.includes(k))); clase = 'encimera'; }
@@ -2141,7 +2150,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         return false;
                     });
                 } catch (e) { console.warn('aparatos', e); }
-                [...new Set(tro.aparatos)].forEach(t => { const q = this.dp(t.puntos, 1.2); for (let i = 0; i < q.length - 1; i++) detalles.push({ q: { a: q[i], b: q[i + 1] }, clase: 'aparato' }); });
+                [...new Set(tro.aparatos)].forEach(t => { const q = this.dp(t.puntos, 1.2); for (let i = 0; i < q.length - 1; i++) detalles.push({ q: { a: q[i], b: q[i + 1] }, clase: 'aparato', grupo: t.id }); });
                 const viejos = (hoja.trazos || []).filter(t => t.auto);
                 const id = () => 'a' + Math.random().toString(36).slice(2, 9);
                 const muros = tramos.map(s => ({ id: id(), tipo: 'muro', auto: true, clase: this.CLASE[s.col] || 'interior', x1: s.a.x, y1: s.a.y, x2: s.b.x, y2: s.b.y, longitud: null, padre: s.padre }));
@@ -2267,7 +2276,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     // otro círculo sin letra válida en la misma estancia: es un aparato (lavabo, fogón…)
                     if (circ && circ.valida) tro.circulos.filter(o => o !== circ && !o.valida && !o.aparatoHecho && this.dentro(o, c.poly)).forEach(o => {
                         o.aparatoHecho = true;
-                        (hoja.trazos || []).filter(t => t.id === o.src).concat(o.trazos || []).forEach(t => { const q = this.dp(t.puntos, 1.2); for (let i = 0; i < q.length - 1; i++) detalles.push({ q: { a: q[i], b: q[i + 1] }, clase: 'aparato' }); });
+                        (hoja.trazos || []).filter(t => t.id === o.src).concat(o.trazos || []).forEach(t => { const q = this.dp(t.puntos, 1.2); for (let i = 0; i < q.length - 1; i++) detalles.push({ q: { a: q[i], b: q[i + 1] }, clase: 'aparato', grupo: t.id }); });
                     });
                     const p = circ ? { x: circ.x, y: circ.y + (circ.y1 - circ.y0) / 2 + 14 } : this.centro(c.poly);
                     const v = viejasE.find(e => this.dentro(e, c.poly));
@@ -2334,7 +2343,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (best && best.r.d < 25) { h.muroId = best.m.id; h.t = Math.round(Math.max(0.02, Math.min(0.98, best.r.t)) * 1000) / 1000; }
                     else h.huerfano = true;
                 });
-                const lineasDet = detalles.map(d => ({ id: id(), tipo: 'detalle', auto: true, clase: d.clase, x1: d.q.a.x, y1: d.q.a.y, x2: d.q.b.x, y2: d.q.b.y }));
+                const lineasDet = detalles.map(d => ({ id: id(), tipo: 'detalle', auto: true, clase: d.clase, grupo: d.grupo, x1: d.q.a.x, y1: d.q.a.y, x2: d.q.b.x, y2: d.q.b.y }));
                 hoja.trazos = manuales.concat(muros, huecos, estancias, lineasDet);
                 hoja.restricciones = restr;
                 hoja.palabras = pal.map(w => ({ key: w.key, x: w.x, y: w.y, bb: w.bb, texto: w.texto, leido: w.leido, corregido: w.corregido, uso: w.uso, col: w.col, destino: w.uso ? w.destino || null : null, descartada: !!w.descartada })).concat(franja ? franja.palabras : []);
@@ -2720,6 +2729,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 let util = 0, terr = 0, hayCifras = false;
                 (hoja.trazos || []).filter(t => t.tipo === 'estancia').forEach(e => {
                     const [x, y] = g.aReal(e.x, e.y);
+                    // plantilla: un hueco sin letra ni medida del láser (patio, conducto) no suma superficie útil
+                    if (hoja.plantilla && !String(e.nombre || '').trim() && !e.supLaser && !(e.sup > 0)) return;
                     const nom = String(e.nombre || '').toUpperCase().trim(), sup = e.sup > 0 ? e.sup : (e.supCalc > 0 ? e.supCalc : 0);
                     if (nom) txt.push({ x, y, s: nom, area: sup > 0 ? this.fmt(sup) + ' m²' : '' });
                     if (sup > 0) { hayCifras = true; if (/^TERRASS|^TERRAZA|^BALC/i.test(nom)) terr += sup; else if (!this.EXTERIORES.test(nom)) util += sup; }
@@ -2728,7 +2739,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 // sanitarios y cocina en baños y cocinas (biblioteca de David)
                 try { this.amueblar(hoja, g, envol, puertasR, ins, lin); } catch (err) { console.warn('amueblar', err); }
                 // escaleras y encimeras dibujadas a mano: líneas finas
-                (hoja.trazos || []).filter(t => t.tipo === 'detalle').forEach(t => lin.push([g.aReal(t.x1, t.y1), g.aReal(t.x2, t.y2)]));
+                (hoja.trazos || []).filter(t => t.tipo === 'detalle' && !/^(aparato|encimera|banera)$/.test(t.clase)).forEach(t => lin.push([g.aReal(t.x1, t.y1), g.aReal(t.x2, t.y2)]));
                 const construida = envol.reduce((s, poly) => s + Math.abs(this.areaRing(poly[0])), 0);
                 let minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9;
                 muro.forEach(poly => poly[0].forEach(([x, y]) => { minx = Math.min(minx, x); miny = Math.min(miny, y); maxx = Math.max(maxx, x); maxy = Math.max(maxy, y); }));
@@ -2744,8 +2755,16 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const nom = String(e.nombre || '').toUpperCase();
                     const esBano = /BANY|BAÑO|BANO|ASEO|LAVABO|\bWC\b|LAVAB/.test(nom), esCocina = /CUINA|COCINA/.test(nom);
                     if (!esBano && !esCocina) return;
-                    // si David ya ha dibujado la encimera o los aparatos, no se pone otra
-                    if ((hoja.trazos || []).some(t => t.tipo === 'detalle' && (t.clase === 'aparato' || (esCocina && t.clase === 'encimera')) && CROQUIS.dentro({ x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2 }, e.poly.map(([x, y]) => ({ x, y }))))) return;
+                    // lo que David ha dibujado a mano en esta estancia (aparatos, encimera, bañera) dice dónde va cada bloque
+                    const polyE = e.poly.map(([x, y]) => ({ x, y }));
+                    const dets = (hoja.trazos || []).filter(t => t.tipo === 'detalle' && /^(aparato|encimera|banera)$/.test(t.clase) && CROQUIS.dentro({ x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2 }, polyE));
+                    const gruposD = {};
+                    dets.forEach(t => { const k = t.clase === 'aparato' && t.grupo ? t.grupo : t.clase; (gruposD[k] = gruposD[k] || []).push(t); });
+                    const pistas = Object.entries(gruposD).map(([k, ts]) => {
+                        const ps = [].concat(...ts.map(t => [g.aReal(t.x1, t.y1), g.aReal(t.x2, t.y2)]));
+                        const xs = ps.map(p => p[0]), ys = ps.map(p => p[1]);
+                        return { clase: ts[0].clase, c: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2], tam: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) };
+                    });
                     const face = e.poly.map(([x, y]) => g.aReal(x, y)); face.push(face[0]);
                     let libre = PC.difference([face], envol);
                     if (!libre.length) return;
@@ -2813,20 +2832,28 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         colocados.push(P(l, s, d / 2));
                     };
                     const sup = Math.abs(this.areaRing(zona[0][0]));
+                    const cerca = (q, base) => (l, s, c) => Math.hypot(c[0] - q[0], c[1] - q[1]) + (base ? base(l, s, c) * 0.05 : 0);
                     if (esBano) {
-                        if (sup >= 2.4) {
-                            let b = buscar(1.36, 0.70, 0, esquina(1.36));
+                        const pBan = pistas.filter(q => q.clase === 'banera' || (q.clase === 'aparato' && q.tam >= 0.9));
+                        const pPeq = pistas.filter(q => q.clase === 'aparato' && q.tam < 0.9).sort((a, b) => b.tam - a.tam);
+                        if (sup >= 2.4 || pBan.length) {
+                            const cB = pBan.length ? [pBan.reduce((a, q) => a + q.c[0], 0) / pBan.length, pBan.reduce((a, q) => a + q.c[1], 0) / pBan.length] : null;
+                            let b = buscar(1.36, 0.70, 0, cB ? cerca(cB) : esquina(1.36));
                             if (b) poner('BANERA_136_H', b.l, b.s, 0.35, 1.36, 0.70);
                             else if ((b = buscar(0.80, 0.80, 0, esquina(0.8)))) poner('DUCHA_80', b.l, b.s, 0.40, 0.80, 0.80);
                         }
-                        let b = buscar(0.45, 0.65, 0.18, junto);
+                        // el inodoro junto al aparato dibujado más grande que quede, el lavabo junto al siguiente
+                        let b = buscar(0.45, 0.65, 0.18, pPeq[0] ? cerca(pPeq[0].c) : junto);
                         if (b) poner('WC', b.l, b.s, 0, 0.81, 0.65);
-                        if ((b = buscar(0.58, 0.45, 0.06, junto))) poner('LAVABO', b.l, b.s, 0, 0.70, 0.45);
-                        if (sup >= 3.6 && (b = buscar(0.35, 0.53, 0.16, junto))) poner('BIDE', b.l, b.s, 0, 0.67, 0.53);
+                        if ((b = buscar(0.58, 0.45, 0.06, pPeq[1] ? cerca(pPeq[1].c) : junto))) poner('LAVABO', b.l, b.s, 0, 0.70, 0.45);
+                        if (sup >= 3.6 && pPeq.length !== 2 && (b = buscar(0.35, 0.53, 0.16, pPeq[2] ? cerca(pPeq[2].c) : junto))) poner('BIDE', b.l, b.s, 0, 0.67, 0.53);
                     }
                     if (esCocina) {
                         // tramo de pared libre más largo para la encimera (60 cm de fondo)
                         let mejor = null;
+                        const pc = pistas.length ? [pistas.reduce((a, q) => a + q.c[0], 0) / pistas.length, pistas.reduce((a, q) => a + q.c[1], 0) / pistas.length] : null;
+                        const dLado = l => { const vx = pc[0] - l.A[0], vy = pc[1] - l.A[1], t = Math.max(0, Math.min(l.L, vx * l.u[0] + vy * l.u[1])); return Math.hypot(vx - l.u[0] * t, vy - l.u[1] * t); };
+                        const ladoPref = pc ? lados.reduce((a, l) => dLado(l) < dLado(a) ? l : a) : null;
                         lados.forEach(l => {
                             let ini = null;
                             for (let s = 0; s <= l.L + 1e-6; s += 0.05) {
@@ -2834,7 +2861,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                                 if (ok && ini === null) ini = s;
                                 if ((!ok || s + 0.1 > l.L) && ini !== null) {
                                     const fin = ok ? Math.min(l.L, s + 0.05) : s;
-                                    if (!mejor || fin - ini > mejor.b - mejor.a) mejor = { l, a: ini, b: fin };
+                                    const pref = ladoPref && l === ladoPref && fin - ini >= 1.0, prefM = mejor && ladoPref && mejor.l === ladoPref && mejor.b - mejor.a >= 1.0;
+                                    if (!mejor || (pref && !prefM) || (pref === prefM && fin - ini > mejor.b - mejor.a)) mejor = { l, a: ini, b: fin };
                                     ini = null;
                                 }
                             }
@@ -6179,7 +6207,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v35</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v36</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
