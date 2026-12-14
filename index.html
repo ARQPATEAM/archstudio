@@ -6141,7 +6141,6 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const xo = {}; let c = '';
                     c += `BT /F2 10 Tf ${(x0).toFixed(2)} ${(PH - 14 * mm).toFixed(2)} Td ${txt(titulo)} Tj ET\n`;
                     c += `BT /F1 8 Tf ${(x0).toFixed(2)} ${(PH - 18 * mm).toFixed(2)} Td ${txt([v.id, v.direccion, v.poblacion].filter(Boolean).join(' · '))} Tj ET\n`;
-                    c += `BT /F1 8 Tf ${(PW - x0 - 40).toFixed(2)} ${(14 * mm - 6).toFixed(2)} Td ${txt('Hoja ' + (p + 1) + '/' + nPag)} Tj ET\n`;
                     imgs.slice(p * 4, p * 4 + 4).forEach((im, k) => {
                         const nI = nuevo(); set(nI, `<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bin.length} >>`, im.bin);
                         xo['I' + k] = nI;
@@ -6150,7 +6149,6 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         c += `q ${fw.toFixed(2)} 0 0 ${fh.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /I${k} Do Q\n`;
                         c += `0.75 G 0.5 w ${x.toFixed(2)} ${y.toFixed(2)} ${fw.toFixed(2)} ${fh.toFixed(2)} re S\n`;
                         let d = String(im.desc || ''); if (d.length > 58) d = d.slice(0, 57) + '…';
-                        c += `0 g BT /F1 8.5 Tf ${x.toFixed(2)} ${(y - 11).toFixed(2)} Td ${txt(d)} Tj ET\n`;
                     });
                     const nC = nuevo(), nP = nuevo(); set(nC, `<< /Length ${c.length} >>`, c);
                     set(nP, `<< /Type /Page /Parent ${nPages} 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 ${nF1} 0 R /F2 ${nF2} 0 R >> /XObject << ${Object.entries(xo).map(([k, n]) => `/${k} ${n} 0 R`).join(' ')} >> >> /Contents ${nC} 0 R >>`);
@@ -6995,7 +6993,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v57</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v58</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
