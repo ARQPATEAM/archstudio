@@ -2881,7 +2881,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     if (ann == null) { const r = this.ref(d, 'Annots'); if (r) ann = this.dict(txt, objs, r); }
                     const ids = ((ann || '').match(/(\d+)\s+0\s+R/g) || []).map(s => s.match(/\d+/)[0]);
                     const trazos = [];
-                    for (const a of ids) {
+                    for (const a of ids) try {
                         const ad = this.dict(txt, objs, a);
                         const mP = ad.match(/\/PPK\s*\(([^)]*)\)/); if (!mP) continue;
                         const rect = ((ad.match(/\/Rect\s*\[([^\]]*)\]/) || [])[1] || '0 0 0 0').trim().split(/\s+/).map(Number);
@@ -2891,7 +2891,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         if (bin && String.fromCharCode(...bin.subarray(0, 4)) === 'crdt') { try { lista = this.trazosCRDT(bin) || []; } catch (e) { console.warn('CRDT', e); lista = []; } }
                         if (bin && !lista.length) { try { lista = this.trazosPPK(bin); } catch (e) { console.warn('PPK', e); } }
                         const img = await this.imagenAP(u8, txt, objs, a);
-                        lista.forEach((t, i) => {
+                        lista.forEach((t, i) => { try {
                             // su posición (o, si el dibujo no coincide, la de otro movimiento con el lazo: la imagen dice cuál es la buena)
                             const tinta = t.ink ? this.paleta(t.ink[0] * 255, t.ink[1] * 255, t.ink[2] * 255) : null;
                             let pts = this.aplicarT(t.T, t.pts), c = this.colorDe(img, pts, ox, oy, tinta);
@@ -2901,8 +2901,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                             if (tinta && img) c.col = tinta;
                             if (!c.ok) return;
                             trazos.push({ id: 'p' + (t.id || (a + '_' + i)), color: c.col, puntos: pts.map(([x, y]) => ({ x, y })) });
-                        });
-                    }
+                        } catch (e) { console.warn('trazo', e); } });
+                    } catch (e) { console.warn('anotación', a, e); }
                     res.push({ ancho: Wp, alto: H, trazos });
                 }
                 return res;
@@ -4485,7 +4485,9 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 v.planosPdf = v.planosPdf || [];
                 for (const f of files) {
                     let pags = [];
-                    try { pags = await PDFINK.leer(await f.arrayBuffer()); } catch (err) { console.error(err); alert('No se ha podido leer el PDF "' + f.name + '".'); continue; }
+                    let buf = null;
+                    try { buf = await f.arrayBuffer(); } catch (err) { console.error(err); alert('No he podido abrir el archivo "' + f.name + '". Si está en iCloud, ábrelo antes en Archivos para que se descargue al iPad y vuelve a probar.\n(' + (err && (err.name + ': ' + err.message)) + ')'); continue; }
+                    try { pags = await PDFINK.leer(buf); } catch (err) { console.error(err); alert('No se ha podido leer el PDF "' + f.name + '".\n(' + (err && (err.name + ': ' + err.message)) + ')'); continue; }
                     const conTrazos = pags.map((p, i) => ({ p, i })).filter(o => o.p.trazos.length >= 3);
                     if (!conTrazos.length) { alert('En "' + f.name + '" no encuentro dibujo hecho con Marcación. ¿Lo has guardado desde Archivos?'); continue; }
                     for (const { p, i } of conTrazos) {
@@ -6846,7 +6848,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v53</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v54</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
