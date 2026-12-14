@@ -6546,7 +6546,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 const nombreCarpetaExp = (() => {
                     const a = this.partirAdreca(v), tit = s => String(s || '').toLowerCase().replace(/(^|[\s'·-])(\p{L})/gu, (m, p, c) => p + c.toUpperCase());
                     const calle = [tit(a.nom).replace(/(?!^)\b(De|Del|La|Les|El|Els|I|Y|L'|D')(?=[\s]|$|(?<=')\S)/g, w => w.toLowerCase()), a.num || v.dirNum].filter(Boolean).join(' ').replace(/[\\/:*?"<>|.,]+/g, ' ').replace(/\s+/g, ' ').trim();
-                    return calle ? `${v.id}_${calle}` : String(v.id);
+                    return this.nombreSeguro(calle ? `${v.id}_${calle}` : String(v.id), 60);
                 })();
                 const ref = (v.catastro || '').trim().toUpperCase();
                 const urlCatastro = ref.length >= 14 ? `https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCConDatos.aspx?del=${ref.substring(0,2)}&mun=${ref.substring(2,5)}&RefC=${ref}` : '';
@@ -6622,12 +6622,12 @@ Observaciones: ${v.amianto.obs}
                         if (cexArchivo) await escribirArchivo(dirExp, `CE3X_${v.id}.cex`, cexArchivo);
                         if (planoRes && planoRes.pdf) {
                             await escribirArchivo(dirPlanos, `Plano_${v.id}.pdf`, planoRes.pdf);
-                            for (const d of planoRes.dxf) await escribirArchivo(dirPlanos, d.nombre, d.blob);
+                            for (const d of planoRes.dxf) await escribirArchivo(dirPlanos, this.nombreSeguro(d.nombre), d.blob);
                         }
                         if (planoRes && !planoRes.pdf && planoRes.avisos.length) await escribirArchivo(dirPlanos, 'Plano_NO_generado.txt', 'No se ha podido generar el plano a escala (PDF/DXF):\n- ' + planoRes.avisos.join('\n- '));
 
                         for (const pf of pdfsFotos) await escribirArchivo(/^Plano_/.test(pf.nombre) ? dirPlanos : dirExp, pf.nombre, pf.blob);
-                        for (const pf of croquisPdf) await escribirArchivo(dirPlanos, pf.nombre, pf.blob);
+                        for (const pf of croquisPdf) await escribirArchivo(dirPlanos, this.nombreSeguro(pf.nombre), pf.blob);
                         if (fotosProcesadas.length > 0) {
                             const dirFotos = await dirExp.getDirectoryHandle('Fotografias_10x15_50ppp', { create: true });
                             for (const f of fotosProcesadas) {
@@ -6656,12 +6656,12 @@ Observaciones: ${v.amianto.obs}
                 if (cexArchivo) rutaExpediente.file(`CE3X_${v.id}.cex`, cexArchivo);
                 if (planoRes && planoRes.pdf) {
                     zPlanos.file(`Plano_${v.id}.pdf`, planoRes.pdf);
-                    planoRes.dxf.forEach(d => zPlanos.file(d.nombre, d.blob));
+                    planoRes.dxf.forEach(d => zPlanos.file(this.nombreSeguro(d.nombre), d.blob));
                 }
                 if (planoRes && !planoRes.pdf && planoRes.avisos.length) zPlanos.file('Plano_NO_generado.txt', 'No se ha podido generar el plano a escala (PDF/DXF):\n- ' + planoRes.avisos.join('\n- '));
 
                 pdfsFotos.forEach(pf => (/^Plano_/.test(pf.nombre) ? zPlanos : rutaExpediente).file(pf.nombre, pf.blob));
-                croquisPdf.forEach(pf => zPlanos.file(pf.nombre, pf.blob));
+                croquisPdf.forEach(pf => zPlanos.file(this.nombreSeguro(pf.nombre), pf.blob));
                 if (fotosProcesadas.length > 0) {
                     const carpetaFotos = rutaExpediente.folder('Fotografias_10x15_50ppp');
                     for (const f of fotosProcesadas) {
@@ -6777,6 +6777,13 @@ Observaciones: ${v.amianto.obs}
                 }
             }
 
+            nombreSeguro(s, max = 80) {
+                const t = String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '')
+                    .replace(/[ßæœøÆŒØ]/g, c => ({ 'ß': 'ss', 'æ': 'ae', 'œ': 'oe', 'ø': 'o', 'Æ': 'AE', 'Œ': 'OE', 'Ø': 'O' })[c])
+                    .replace(/[^A-Za-z0-9 _.\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+                const m = t.match(/^(.*?)(\.[A-Za-z0-9]{1,5})?$/), base = (m[1] || '').replace(/[ .]+$/, '').slice(0, max).replace(/[ .]+$/, ''), ext = m[2] || '';
+                return (base || 'archivo') + ext;
+            }
             async informeResumenPdf(v) {
                 v = v || this.getActual();
                 const { PDFDocument, StandardFonts, rgb } = PDFLib;
@@ -6993,7 +7000,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v58</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v60</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
