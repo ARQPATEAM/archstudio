@@ -2721,6 +2721,40 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 visitar(raiz);
                 return out;
             },
+            // Formato nuevo de Marcación (CRDT, cabecera "crdt"): cada trazo es un mapa {0: propiedades (tinta + posición), 1: ref. a los puntos}.
+            // Los trazos movidos con el lazo guardan una transformación (6 doubles); los copiados reutilizan los puntos de otro trazo.
+            trazosCRDT(b) {
+                const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+                const raiz = this.parse(b, 8, b.length, 0); if (!raiz) return null;
+                const ents = raiz.filter(x => x.f === 4 && x.m);
+                const hex = r => Array.from(b.subarray(r[0], r[1])).map(x => x.toString(16).padStart(2, '0')).join('');
+                const val = e => { const v = e.m.find(y => y.f === 4); return v && v.m && v.m[0]; };
+                const byId = {};
+                ents.forEach(e => { const f5 = e.m.find(y => y.f === 5), id = f5 && f5.m && f5.m.find(y => y.f === 2); if (id) byId[hex(id.b)] = e; });
+                const refUuid = m => { let out = null; const w = l => (l || []).forEach(x => { if (out) return; if (x.f === 8 && x.m) { const f = x.m.find(y => y.f === 5), g = f && f.m && f.m.find(y => y.f === 2); if (g) { out = hex(g.b); return; } } if (x.m) w(x.m); }); w(m); return out; };
+                const mapa = v => { const k = v.m.find(x => x.f === 1), keys = k && k.b ? Array.from(b.subarray(k.b[0], k.b[1])) : [], o = {}; v.m.filter(x => x.f === 2).forEach((x, i) => { const reg = x.m && x.m.find(y => y.f === 1), vv = reg && reg.m && reg.m.find(y => y.f === 2); o[keys[i]] = vv && vv.m ? vv.m : null; }); return o; };
+                const transf = M => { const t = M && M[3], tb = t && t.find(x => x.f === 4 && x.b); return tb && tb.b[1] - tb.b[0] === 48 ? [0, 1, 2, 3, 4, 5].map(i => dv.getFloat64(tb.b[0] + 8 * i, false)) : null; };
+                const todasT = [], out = [];
+                ents.forEach(e => { const v = val(e); if (v && v.f === 4 && v.m) { const T = transf(mapa(v)); if (T && !todasT.some(q => q.every((x, i) => Math.abs(x - T[i]) < 1e-6))) todasT.push(T); } });
+                let n = 0;
+                ents.forEach(e => {
+                    const v = val(e); if (!v || v.f !== 4 || !v.m) return;
+                    const M = mapa(v); if (!M[0] || !M[1]) return;
+                    const pe = byId[refUuid(M[1])], pv = pe && val(pe); if (!pv || pv.f !== 10 || !pv.m) return;
+                    const a = pv.m.find(x => x.f === 1 && x.m), c = a && a.m.find(x => x.f === 2 && x.m); if (!c) return;
+                    const cnt = (c.m.find(x => x.f === 3 && x.v != null) || {}).v, pts = c.m.find(x => x.f === 7 && x.b), uid = c.m.find(x => x.f === 1 && x.b);
+                    if (!(cnt > 0) || !pts) return;
+                    const L = pts.b[1] - pts.b[0], st = Math.floor(L / cnt); if (st < 8 || st * cnt !== L) return;
+                    const P = []; for (let i = 0; i < cnt; i++) { const o = pts.b[0] + i * st; P.push([dv.getFloat32(o, true), dv.getFloat32(o + 4, true)]); }
+                    const pr = byId[refUuid(M[0])], pm = pr && val(pr);
+                    const T = pm && pm.f === 4 && pm.m ? transf(mapa(pm)) : null;
+                    out.push({ id: (uid ? hex(uid.b).slice(0, 12) : 'c') + (n++).toString(36), pts: P, T });
+                });
+                if (!out.length) return null;
+                out.forEach(t => { t.cands = todasT; });
+                return out;
+            },
+            aplicarT(T, pts) { return T ? pts.map(([x, y]) => [T[0] * x + T[2] * y + T[4], T[1] * x + T[3] * y + T[5]]) : pts; },
             b64(s) { const t = s.replace(/[^A-Za-z0-9+/=]/g, ''); const r = atob(t + '='.repeat((4 - t.length % 4) % 4)); const u = new Uint8Array(r.length); for (let i = 0; i < r.length; i++) u[i] = r.charCodeAt(i); return u; },
             async imagenAP(u8, txt, objs, annot) {
                 try {
@@ -2748,11 +2782,11 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const uu = u + dx, vv = v + dy; if (uu < 0 || vv < 0 || uu >= img.W || vv >= img.H) continue; const k = vv * img.W + uu, a = img.alfa ? img.alfa[k] : 255; if (a > mejor) { mejor = a; mi = k; } }
                     if (mejor > 60) { h++; r += img.rgb[mi * 3]; g += img.rgb[mi * 3 + 1]; bb += img.rgb[mi * 3 + 2]; }
                 });
-                if (!h) return { col: '#0f172a', ok: n < 3 };
+                if (!h) return { col: '#0f172a', ok: n < 3, fr: 0 };
                 r /= h; g /= h; bb /= h;
                 const pal = [['#0f172a', 20, 20, 30], ['#0284c7', 21, 126, 251], ['#dc2626', 252, 49, 66], ['#16a34a', 40, 160, 60], ['#eab308', 250, 205, 30]];
                 const col = pal.reduce((a, p) => { const d = (p[1] - r) ** 2 + (p[2] - g) ** 2 + (p[3] - bb) ** 2; return d < a.d ? { d, c: p[0] } : a; }, { d: 1e12, c: '#0f172a' }).c;
-                return { col, ok: h / n >= 0.3 };
+                return { col, ok: h / n >= 0.3, fr: h / n };
             },
             // devuelve [{ancho, alto, trazos:[{id, color, puntos:[{x,y}]}]}] en puntos PDF (origen arriba a la izquierda)
             async leer(arrayBuffer) {
@@ -2776,9 +2810,20 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         const mP = ad.match(/\/PPK\s*\(([^)]*)\)/); if (!mP) continue;
                         const rect = ((ad.match(/\/Rect\s*\[([^\]]*)\]/) || [])[1] || '0 0 0 0').trim().split(/\s+/).map(Number);
                         const ox = rect[0], oy = H - rect[3];
-                        let lista = []; try { lista = this.trazosPPK(this.b64(mP[1])); } catch (e) { console.warn('PPK', e); }
+                        let lista = [], bin = null;
+                        try { bin = this.b64(mP[1]); } catch (e) { console.warn('PPK', e); }
+                        if (bin && String.fromCharCode(...bin.subarray(0, 4)) === 'crdt') { try { lista = this.trazosCRDT(bin) || []; } catch (e) { console.warn('CRDT', e); lista = []; } }
+                        if (bin && !lista.length) { try { lista = this.trazosPPK(bin); } catch (e) { console.warn('PPK', e); } }
                         const img = await this.imagenAP(u8, txt, objs, a);
-                        lista.forEach((t, i) => { const c = this.colorDe(img, t.pts, ox, oy); if (!c.ok) return; trazos.push({ id: 'p' + (t.id || (a + '_' + i)), color: c.col, puntos: t.pts.map(([x, y]) => ({ x, y })) }); });
+                        lista.forEach((t, i) => {
+                            // su posición (o, si el dibujo no coincide, la de otro movimiento con el lazo: la imagen dice cuál es la buena)
+                            let pts = this.aplicarT(t.T, t.pts), c = this.colorDe(img, pts, ox, oy);
+                            if (!c.ok && img && t.cands) {
+                                [null].concat(t.cands).forEach(T => { const q = this.aplicarT(T, t.pts), cc = this.colorDe(img, q, ox, oy); if (cc.ok && (!c.ok || cc.fr > c.fr)) { c = cc; pts = q; } });
+                            }
+                            if (!c.ok) return;
+                            trazos.push({ id: 'p' + (t.id || (a + '_' + i)), color: c.col, puntos: pts.map(([x, y]) => ({ x, y })) });
+                        });
                     }
                     res.push({ ancho: Wp, alto: H, trazos });
                 }
@@ -6690,7 +6735,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v51</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v52</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
