@@ -1423,7 +1423,7 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                 // garaje (G) y trastero (T): espacios no habitables
                 const esNH = e => /^(GARATGE|GARAJE|TRASTER)/i.test(String(e.nombre || ''));
                 const partV = [], nhPlanta = [];
-                const secciones = app.seccionesFachada(v);
+                let secciones = null; // se calcula después de reinterpretar el croquis (los ids de los muros cambian)
                 let nMed = 0;
                 {
                     const hs = v.hojasPlano || [];
@@ -1465,6 +1465,7 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                         }
                     });
                     // fachadas: un cerramiento por tramo recto (MUR_S1, MUR_S2…), como los pones tú; no se suman por orientación
+                    if (!secciones) secciones = app.seccionesFachada(v);
                     secciones.filter(g => g.ih === ih).forEach(g => {
                         g.ids.forEach(id => { nombres[id] = { n: g.nombre, o: g.o }; });
                         const t = { longitud: g.longitud }, n = g.nombre, f = this.clon(CEX_MUESTRAS.fachada);
@@ -5885,11 +5886,13 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const pref = (v.hojasPlano.length > 1) ? `P${ih}_` : '';
                     const tr = hoja.trazos || [], grupos = new Map();
                     tr.forEach(t => {
-                        if (t.tipo !== 'muro' || t.clase !== 'fachada' || !(t.longitud > 0)) return;
+                        if (t.tipo !== 'muro' || t.clase !== 'fachada') return;
+                        const lon = t.longitud > 0 ? t.longitud : (t.longitudCex > 0 ? t.longitudCex : 0);
+                        if (!(lon > 0)) return;
                         const o = this.orientacionMuro(t, hoja);
                         const k = (t.padre != null ? 'p' + t.padre : 'm' + t.id) + '|' + o;
                         if (!grupos.has(k)) grupos.set(k, { hoja, ih, o, longitud: 0, ids: [] });
-                        const g = grupos.get(k); g.longitud += t.longitud; g.ids.push(t.id);
+                        const g = grupos.get(k); g.longitud += lon; g.ids.push(t.id);
                     });
                     grupos.forEach(g => { cont[g.o] = (cont[g.o] || 0) + 1; g.nombre = `${pref}MUR_${g.o}${cont[g.o]}`; out.push(g); });
                 });
@@ -6582,6 +6585,8 @@ Observaciones: ${v.amianto.obs}
                 if (/C[ée]dula/i.test(v.encargo || '')) { try { pdfsFotos.push({ nombre: `Declaracio_antiguitat_RE800_${v.id}.pdf`, blob: await this.declaracioAntiguitat(v) }); } catch (err) { console.warn('RE800', err); } }
                 if (v.situacion && v.situacion.url) { try { pdfsFotos.push({ nombre: `Plano_situacion_${v.id}.jpg`, blob: await (await fetch(v.situacion.url)).blob() }); } catch (err) { console.warn('situación', err); } }
                 for (const [uso, nom] of [['cee', 'CEE'], ['amianto', 'Amianto']]) { try { const b = await this.pdfFotos(uso, v); if (b) pdfsFotos.push({ nombre: `Fotos_${nom}_${v.id}.pdf`, blob: b }); } catch (err) { console.warn('PDF fotos', err); } }
+                let informePdf = null;
+                try { informePdf = await this.informeResumenPdf(v); } catch (err) { console.warn('hoja resumen PDF', err); }
                 let jsonExp = '';
                 try { jsonExp = JSON.stringify({ formato: 'archstudio-expediente-1', visita: v }); } catch (err) { console.warn('json', err); }
                 const fotosProcesadas = [];
@@ -6611,6 +6616,7 @@ Observaciones: ${v.amianto.obs}
                         await escribirArchivo(dirDatos, 'Datos_Expediente.txt', resumenTexto);
                         await escribirArchivo(dirDatos, `Datos_${v.id}.json`, jsonExp);
                         await escribirArchivo(dirDatos, `Informe_Resumen_${v.id}.html`, informeHtml);
+                        if (informePdf) await escribirArchivo(dirDatos, `Informe_Resumen_${v.id}.pdf`, informePdf);
                         await escribirArchivo(dirExp, wordFilename, wordBlob);
                         if (accesoCatastroHtml) {
                             await escribirArchivo(dirDatos, `Catastro_Ficha_${ref}.html`, accesoCatastroHtml);
@@ -6645,6 +6651,7 @@ Observaciones: ${v.amianto.obs}
                 zDatos.file('Datos_Expediente.txt', resumenTexto);
                 zDatos.file(`Datos_${v.id}.json`, jsonExp);
                 zDatos.file(`Informe_Resumen_${v.id}.html`, informeHtml);
+                if (informePdf) zDatos.file(`Informe_Resumen_${v.id}.pdf`, informePdf);
                 rutaExpediente.file(wordFilename, wordBlob);
                 if (accesoCatastroHtml) {
                     zDatos.file(`Catastro_Ficha_${ref}.html`, accesoCatastroHtml);
@@ -6774,6 +6781,122 @@ Observaciones: ${v.amianto.obs}
                 }
             }
 
+            async informeResumenPdf(v) {
+                v = v || this.getActual();
+                const { PDFDocument, StandardFonts, rgb } = PDFLib;
+                const doc = await PDFDocument.create();
+                const f = await doc.embedFont(StandardFonts.Helvetica), fb = await doc.embedFont(StandardFonts.HelveticaBold);
+                const W = 595.28, H = 841.89, M = 42, AW = W - 2 * M;
+                const extra = '€•—–‘’“”…‰ŠšŽžŒœŸ';
+                const cl = s => String(s == null ? '' : s).replace(/[\r\n\t]+/g, ' ').split('').map(c => (c.charCodeAt(0) < 256 && c.charCodeAt(0) >= 32) || extra.includes(c) ? c : (c.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\xff]/g, '') || '?')).join('');
+                const VERDE = rgb(0.016, 0.47, 0.34), GRIS = rgb(0.39, 0.45, 0.53), OSC = rgb(0.06, 0.09, 0.16), FONDO = rgb(0.973, 0.98, 0.988), BORDE = rgb(0.886, 0.91, 0.94), AMB = rgb(1, 0.973, 0.91), AMBB = rgb(0.99, 0.83, 0.5);
+                const partir = (txt, font, size, ancho) => {
+                    const out = []; let lin = '';
+                    cl(txt).split(' ').forEach(w => {
+                        const prueba = lin ? lin + ' ' + w : w;
+                        if (font.widthOfTextAtSize(prueba, size) <= ancho || !lin) lin = prueba; else { out.push(lin); lin = w; }
+                    });
+                    if (lin) out.push(lin);
+                    return out.length ? out : [''];
+                };
+                let pg, y;
+                const nueva = () => { pg = doc.addPage([W, H]); y = H - M; };
+                const sitio = h => { if (y - h < M) nueva(); };
+                const txt = (s, x, yy, o = {}) => pg.drawText(cl(s), { x, y: yy, size: o.size || 10.5, font: o.font || f, color: o.color || OSC });
+                const titulo = s => { sitio(40); y -= 10; txt(String(s).toUpperCase(), M, y - 11, { font: fb, size: 11 }); y -= 16; pg.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.8, color: BORDE }); y -= 8; };
+                // pares etiqueta/valor en dos columnas dentro de una caja gris
+                const rejilla = (filas, fondo = FONDO, borde = BORDE) => {
+                    const colW = (AW - 24 - 14) / 2, LH = 13;
+                    const items = filas.map(([k, val, span]) => { const w = span === 2 ? AW - 24 : colW; return { k, lineas: partir(val || '-', fb, 10.5, w), span: span === 2 }; });
+                    const filasL = []; let actual = [];
+                    items.forEach(it => { if (it.span) { if (actual.length) filasL.push(actual); filasL.push([it]); actual = []; } else { actual.push(it); if (actual.length === 2) { filasL.push(actual); actual = []; } } });
+                    if (actual.length) filasL.push(actual);
+                    const altoFila = fl => 12 + Math.max(...fl.map(it => it.lineas.length)) * LH + 6;
+                    let i = 0;
+                    while (i < filasL.length) {
+                        let alto = 16, n = 0;
+                        while (i + n < filasL.length && (y - (alto + altoFila(filasL[i + n])) >= M || n === 0)) { alto += altoFila(filasL[i + n]); n++; }
+                        sitio(alto);
+                        pg.drawRectangle({ x: M, y: y - alto, width: AW, height: alto, color: fondo, borderColor: borde, borderWidth: 0.8 });
+                        let yy = y - 10;
+                        filasL.slice(i, i + n).forEach(fl => {
+                            fl.forEach((it, c) => {
+                                const x = M + 12 + c * (colW + 14);
+                                txt(it.k + ':', x, yy - 9, { size: 9, color: GRIS });
+                                it.lineas.forEach((l, li) => txt(l, x, yy - 21 - li * LH, { font: fb }));
+                            });
+                            yy -= altoFila(fl);
+                        });
+                        y -= alto + 4; i += n;
+                    }
+                };
+                nueva();
+                // cabecera
+                txt('FICHA TÉCNICA DE INSPECCIÓN IN-SITU', M, y - 15, { font: fb, size: 15 });
+                txt('Expediente: ' + (v.id || '') + '  •  ' + (v.encargo || ''), M, y - 32, { size: 10.5, color: GRIS });
+                const dr = 'David Pacheco • Arquitecto', fe = 'Fecha: ' + (v.fecha || '');
+                txt(dr, W - M - fb.widthOfTextAtSize(cl(dr), 10.5), y - 15, { font: fb, color: VERDE });
+                txt(fe, W - M - f.widthOfTextAtSize(cl(fe), 10.5), y - 32, { color: GRIS });
+                y -= 44; pg.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.8, color: BORDE }); y -= 12;
+                // datos generales (los mismos que la hoja resumen de la App)
+                const imp = parseFloat(String(v.importe ?? '').replace(',', '.'));
+                const det = [['Núm.', v.dirNum], ['Bloc', v.dirBloc], ['Esc.', v.dirEsc], ['Pis', v.dirPis], ['Porta', v.dirPorta]].filter(x => x[1]).map(x => x[0] + ' ' + x[1]).join(' · ');
+                rejilla([
+                    ['Titular', v.cliente], ['NIF / DNI', v.nif], ['En calidad de', v.calidad], ['Teléfono titular', v.telefono],
+                    ['Dirección', [v.direccion, det].filter(Boolean).join(' — '), 2], ['Municipio', v.municipio], ['Código postal', v.cp],
+                    ['Referencia catastral', v.catastro], ['Tipo de inmueble', v.tipoInmueble], ['Motivo', v.motivo], ['Encargo', v.encargo],
+                    ['Inmobiliaria', v.inmobiliaria || 'Particular'], ['Agente / contacto', v.agente],
+                    ['Factura a cargo de', v.factura], ['Importe', isFinite(imp) ? imp.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €' : ''], ['Estado', v.estado]
+                ]);
+                // 1. superficies
+                titulo('1. Superficies y Habitabilidad (Decreto 141/2012)');
+                { const oc = 'Ocupación máx.: ' + (v.ocupacionMaxDecreto141 ?? 0) + ' pers.'; txt(oc, W - M - fb.widthOfTextAtSize(cl(oc), 10.5), y + 13, { font: fb, color: VERDE }); }
+                const ests = v.estancias || [], total = ests.reduce((s, e) => s + (parseFloat(e.m2) || 0), 0), RH = 18;
+                const filaT = (a, b, o = {}) => {
+                    sitio(RH);
+                    if (o.fondo) pg.drawRectangle({ x: M, y: y - RH, width: AW, height: RH, color: o.fondo });
+                    txt(a, M + 7, y - 12.5, { font: o.font });
+                    txt(b, W - M - 7 - (o.font || f).widthOfTextAtSize(cl(b), 10.5), y - 12.5, { font: o.font, color: o.color });
+                    y -= RH; pg.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.5, color: BORDE });
+                };
+                filaT('Estancia', 'Superficie', { font: fb, fondo: rgb(0.945, 0.96, 0.976) });
+                ests.forEach(e => filaT(e.nombre, (parseFloat(e.m2) || 0).toFixed(2) + ' m²'));
+                filaT('TOTAL', total.toFixed(2) + ' m²', { font: fb, fondo: rgb(0.925, 0.992, 0.96), color: VERDE });
+                y -= 4;
+                // 2. CEE
+                titulo('2. Datos CEE e Instalaciones');
+                const c = v.cee || {};
+                const filasC = [['Año / Altura', `${c.anio ?? ''} / ${c.altura ?? ''} m`], ['Orientación', c.orientacion], ['Calefacción', c.calefaccion], ['ACS', c.acs],
+                    ['Superficie útil', (parseFloat(c.superficie) || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' m²']];
+                if (c.notas) filasC.push(['Notas', c.notas, 2]);
+                rejilla(filasC);
+                // 3. amianto
+                titulo('3. Auditoría Amianto (Ley 08/2026)');
+                const am = v.amianto || {};
+                rejilla([['Dictamen', this.getTextoDictamenAmianto(am.dictamen), 2], ['Observaciones', am.obs || 'Sin observaciones.', 2]], AMB, AMBB);
+                // 4. croquis: una página por planta
+                for (let i = 0; i < (v.hojasPlano || []).length; i++) {
+                    const hoja = v.hojasPlano[i];
+                    try {
+                        const url = this.generarPlano100pppDataUrl(hoja, v);
+                        if (!url) continue;
+                        const bin = Uint8Array.from(atob(url.split(',')[1]), ch => ch.charCodeAt(0));
+                        const im = /^data:image\/jpe?g/.test(url) ? await doc.embedJpg(bin) : await doc.embedPng(bin);
+                        nueva();
+                        txt(`4.${i + 1}. CROQUIS: ${String(hoja.nombre || '').toUpperCase()}`, M, y - 12, { font: fb, size: 11 });
+                        const der = `${v.id || ''} • ${v.direccion || ''}`;
+                        txt(der, W - M - f.widthOfTextAtSize(cl(der), 9), y - 12, { size: 9, color: GRIS });
+                        y -= 18; pg.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.8, color: BORDE }); y -= 8;
+                        const cajaH = y - M, k = Math.min((AW - 12) / im.width, (cajaH - 12) / im.height);
+                        pg.drawRectangle({ x: M, y: M, width: AW, height: cajaH, borderColor: BORDE, borderWidth: 0.8 });
+                        pg.drawImage(im, { x: M + (AW - im.width * k) / 2, y: M + (cajaH - im.height * k) / 2, width: im.width * k, height: im.height * k });
+                    } catch (err) { console.warn('croquis PDF', err); }
+                }
+                const pags = doc.getPages();
+                pags.forEach((p, i) => { const s = `${v.id || ''} · Hoja resumen · ${i + 1}/${pags.length}`; p.drawText(cl(s), { x: W - M - f.widthOfTextAtSize(cl(s), 8), y: 22, size: 8, font: f, color: GRIS }); });
+                doc.setTitle(cl('Hoja resumen ' + (v.id || '')));
+                return new Blob([await doc.save()], { type: 'application/pdf' });
+            }
             imprimirInforme() {
                 this.cambiarPestaña('informe');
                 setTimeout(() => window.print(), 250);
@@ -6874,7 +6997,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v55</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v56</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
