@@ -6149,7 +6149,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         const x = x0 + col * (fw + gx), y = top - fh - fila * (fh + gy);
                         c += `q ${fw.toFixed(2)} 0 0 ${fh.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /I${k} Do Q\n`;
                         c += `0.75 G 0.5 w ${x.toFixed(2)} ${y.toFixed(2)} ${fw.toFixed(2)} ${fh.toFixed(2)} re S\n`;
-                        const n = p * 4 + k + 1; let d = `${n}. ${im.desc}`; if (d.length > 58) d = d.slice(0, 57) + '…';
+                        let d = String(im.desc || ''); if (d.length > 58) d = d.slice(0, 57) + '…';
                         c += `0 g BT /F1 8.5 Tf ${x.toFixed(2)} ${(y - 11).toFixed(2)} Td ${txt(d)} Tj ET\n`;
                     });
                     const nC = nuevo(), nP = nuevo(); set(nC, `<< /Length ${c.length} >>`, c);
@@ -6586,7 +6586,7 @@ Observaciones: ${v.amianto.obs}
                 if (v.situacion && v.situacion.url) { try { pdfsFotos.push({ nombre: `Plano_situacion_${v.id}.jpg`, blob: await (await fetch(v.situacion.url)).blob() }); } catch (err) { console.warn('situación', err); } }
                 for (const [uso, nom] of [['cee', 'CEE'], ['amianto', 'Amianto']]) { try { const b = await this.pdfFotos(uso, v); if (b) pdfsFotos.push({ nombre: `Fotos_${nom}_${v.id}.pdf`, blob: b }); } catch (err) { console.warn('PDF fotos', err); } }
                 let informePdf = null;
-                try { informePdf = await this.informeResumenPdf(v); } catch (err) { console.warn('hoja resumen PDF', err); }
+                try { informePdf = await this.informeResumenPdf(v); if (informePdf) pdfsFotos.push({ nombre: `Informe_Resumen_${v.id}.pdf`, blob: informePdf }); } catch (err) { console.warn('hoja resumen PDF', err); }
                 let jsonExp = '';
                 try { jsonExp = JSON.stringify({ formato: 'archstudio-expediente-1', visita: v }); } catch (err) { console.warn('json', err); }
                 const fotosProcesadas = [];
@@ -6616,7 +6616,6 @@ Observaciones: ${v.amianto.obs}
                         await escribirArchivo(dirDatos, 'Datos_Expediente.txt', resumenTexto);
                         await escribirArchivo(dirDatos, `Datos_${v.id}.json`, jsonExp);
                         await escribirArchivo(dirDatos, `Informe_Resumen_${v.id}.html`, informeHtml);
-                        if (informePdf) await escribirArchivo(dirDatos, `Informe_Resumen_${v.id}.pdf`, informePdf);
                         await escribirArchivo(dirExp, wordFilename, wordBlob);
                         if (accesoCatastroHtml) {
                             await escribirArchivo(dirDatos, `Catastro_Ficha_${ref}.html`, accesoCatastroHtml);
@@ -6651,7 +6650,6 @@ Observaciones: ${v.amianto.obs}
                 zDatos.file('Datos_Expediente.txt', resumenTexto);
                 zDatos.file(`Datos_${v.id}.json`, jsonExp);
                 zDatos.file(`Informe_Resumen_${v.id}.html`, informeHtml);
-                if (informePdf) zDatos.file(`Informe_Resumen_${v.id}.pdf`, informePdf);
                 rutaExpediente.file(wordFilename, wordBlob);
                 if (accesoCatastroHtml) {
                     zDatos.file(`Catastro_Ficha_${ref}.html`, accesoCatastroHtml);
@@ -6997,7 +6995,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v56</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v57</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
