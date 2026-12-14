@@ -1834,15 +1834,25 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 const filaDe = y => { for (let i = 0; i < P.lineas.length - 1; i++) if (y < P.lineas[i + 1]) return i; return P.lineas.length - 2; };
                 const porFila = {};
                 // las rayitas estrechas (comas, unos) cuentan por donde empiezan: la coma baja a la fila de abajo
-                tr.forEach(t => { const b = this.bbox(t.puntos); const y = b.w < 0.4 * Math.max(b.h, 1) || b.h < 6 ? b.y0 + Math.min(3, b.h / 3) : (b.y0 + b.y1) / 2; const f = filaDe(Math.max(P.franja.y0, y)); (porFila[f] = porFila[f] || []).push(t); });
-                // la coma de un número suele quedar justo debajo, ya en la fila siguiente: se devuelve a su fila
                 const altoFila = (P.lineas[P.lineas.length - 1] - P.lineas[0]) / (P.lineas.length - 1);
+                // un "1" va a la altura de las cifras de al lado (cuenta por su centro); una coma solo las toca por abajo (cuenta por donde empieza)
+                const anchos = tr.map(t => this.bbox(t.puntos)).filter(b => !(b.w < 0.4 * Math.max(b.h, 1) || b.h < 6));
+                tr.forEach(t => {
+                    const b = this.bbox(t.puntos);
+                    let y = (b.y0 + b.y1) / 2;
+                    if (b.w < 0.4 * Math.max(b.h, 1) || b.h < 6) {
+                        const sol = Math.max(0, ...anchos.filter(q => Math.min(Math.abs(q.x0 - b.x1), Math.abs(b.x0 - q.x1), q.x0 <= b.x1 && b.x0 <= q.x1 ? 0 : 1e9) < 30).map(q => (Math.min(q.y1, b.y1) - Math.max(q.y0, b.y0)) / Math.max(b.h, 1)));
+                        if (!(sol > 0.6 && b.h >= 6)) y = b.y0 + Math.min(3, b.h / 3);
+                    }
+                    const f = filaDe(Math.max(P.franja.y0, y)); (porFila[f] = porFila[f] || []).push(t);
+                });
+                // la coma de un número suele quedar justo debajo, ya en la fila siguiente: se devuelve a su fila
                 Object.keys(porFila).map(Number).sort((a, b) => a - b).forEach(f => {
                     const arriba = porFila[f - 1]; if (!arriba || !arriba.length) return;
                     const bbA = this.bbox(arriba.flatMap(t => t.puntos));
                     porFila[f] = porFila[f].filter(t => {
                         const b = this.bbox(t.puntos);
-                        const coma = b.w < 0.45 * altoFila && b.h < 0.6 * altoFila && b.y0 - bbA.y1 < 0.45 * altoFila && b.x0 > bbA.x0 - 4 && b.x1 < bbA.x1 + 4;
+                        const coma = b.w < 0.45 * altoFila && b.h < 0.8 * altoFila && b.y0 - bbA.y1 < 0.45 * altoFila && b.x0 > bbA.x0 - 4 && b.x1 < bbA.x1 + 4;
                         if (coma) arriba.push(t);
                         return !coma;
                     });
@@ -1873,7 +1883,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     });
                 });
                 const sup = {};
-                secciones.forEach(s => { if (!s.valores.length) return; const v = Math.round(s.valores.reduce((a, b) => a + b, 0) * 100) / 100; (sup[s.letra] = sup[s.letra] || []).push(v); });
+                // AP tiene una sola casilla con letra: cada fila de debajo es otra pieza (no se suman)
+                secciones.forEach(s => { if (!s.valores.length) return; if (s.letra === 'AP') { s.valores.forEach(v => (sup.AP = sup.AP || []).push(v)); return; } const v = Math.round(s.valores.reduce((a, b) => a + b, 0) * 100) / 100; (sup[s.letra] = sup[s.letra] || []).push(v); });
                 return { sup, palabras };
             },
             // número con decimales: la coma es un trazo corto que queda abajo (en la mitad inferior de las cifras)
@@ -1999,6 +2010,19 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         }
                     } catch (e) { console.warn(e); }
                 });
+                // en la plantilla solo hay AP y H con número: "A2" es AP y "R6" es una H mal leída (se le da el número de habitación que falte)
+                if (hoja.plantilla) {
+                    let fr = {}; try { fr = this.leerFranja(hoja).sup || {}; } catch (e) { }
+                    if (fr.AP) circulos.forEach(b => { if (/^A./.test(b.letra) && b.letra !== 'AP' && b.trazos.length >= 2) b.letra = 'AP'; });
+                    const usadosH = new Set(circulos.map(b => (b.letra.match(/^H([1-9])$/) || [])[1]).filter(Boolean));
+                    circulos.forEach(b => {
+                        if (!/^[A-GI-Z][0-9]$/.test(b.letra) || b.trazos.length < 2) return;
+                        const nH = circulos.filter(q => /^H/.test(q.letra) || /^[A-GI-Z][0-9]$/.test(q.letra)).length;
+                        let n = b.letra[1];
+                        if (n === '0' || usadosH.has(n) || +n > nH || !fr['H' + n]) n = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].find(k => !usadosH.has(k) && fr['H' + k]);
+                        if (n) { b.letra = 'H' + n; usadosH.add(n); }
+                    });
+                }
                 // un círculo sin una letra válida dentro (lavabo, fogón dibujado con un circulito) es un aparato
                 const LETRA_OK = /^(S|SC|C|B|R|AP|H[1-9]?|G|T)$/;
                 const lectC = hoja.lecturas || {};
@@ -2261,14 +2285,19 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 const libre = (p, propio) => !segs.some(q => {
                     if (q === propio) return false;
                     const pega = Math.hypot(q.a.x - p.x, q.a.y - p.y) < 14 || Math.hypot(q.b.x - p.x, q.b.y - p.y) < 14;
-                    if (pega) return !(lg(q) < 0.8 * lg(propio) && cosQ(q, propio) < 0.5);
+                    if (pega) {
+                        // vale si es el arranque del arco: corto, de lado y con la otra punta suelta (una pared acaba tocando otra)
+                        const lejos = Math.hypot(q.a.x - p.x, q.a.y - p.y) < Math.hypot(q.b.x - p.x, q.b.y - p.y) ? q.b : q.a;
+                        const otraSuelta = !segs.some(z => z !== q && z !== propio && (Math.hypot(z.a.x - lejos.x, z.a.y - lejos.y) < 10 || Math.hypot(z.b.x - lejos.x, z.b.y - lejos.y) < 10 || (r => r.d < 8 && r.t > -0.05 && r.t < 1.05)(this.proy(lejos, z.a, z.b))));
+                        return !(lg(q) < 0.8 * lg(propio) && cosQ(q, propio) < 0.5 && otraSuelta);
+                    }
                     const r = this.proy(p, q.a, q.b);
                     return r.d < 10 && r.t > 0 && r.t < 1 && cosQ(q, propio) < 0.9;
                 });
                 segs.forEach(L => {
                     if (fuera.has(L) || L.col === 'verde') return;
                     const R = Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y);
-                    if (R < 18 || R > Rmax) return;
+                    if (R < 18 || R > Math.min(Rmax, 70)) return;   // una puerta no pasa de ~1 m (≈ 70 px en A4)
                     [[L.a, L.b], [L.b, L.a]].forEach(([H, T]) => {
                         if (fuera.has(L)) return;
                         // la bisagra cae sobre una pared más o menos perpendicular; la punta queda suelta
@@ -2286,18 +2315,23 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         const enGiro = p => { const d = Math.hypot(p.x - H.x, p.y - H.y) || 1; return d > Math.min(R - 7, 0.62 * R) && d < Math.max(R + 9, 1.5 * R) && ((p.x - H.x) * hx0 + (p.y - H.y) * hy0) / d > -0.2; };
                         // un tramo recto del arco va de lado (tangente), no hacia la bisagra: así no se come la hoja de otra puerta
                         const tangente = q => { const mx = (q.a.x + q.b.x) / 2 - H.x, my = (q.a.y + q.b.y) / 2 - H.y; return Math.abs(((q.b.x - q.a.x) * mx + (q.b.y - q.a.y) * my) / (lg(q) * (Math.hypot(mx, my) || 1))) < 0.4; };
-                        const sobreArco = c => c.col !== 'verde' && c.t.puntos.every(enGiro);
+                        // trozos de un arco discontinuo: rayitas casi rectas (o un arco seguido largo); un número (curvas cerradas) no vale
+                        const rayaArco = c => { const P = c.t.puntos, ch = Math.hypot(P[P.length - 1].x - P[0].x, P[P.length - 1].y - P[0].y), Lc = this.largo(P); return Lc < 1.5 * ch + 3 || Lc > 0.6 * R && ch > 0.45 * R; };
+                        const sobreArco = c => c.col !== 'verde' && c.t.puntos.every(enGiro) && rayaArco(c);
                         const arco = cortos.filter(c => !fueraC.has(c) && sobreArco(c));
                         const largos = segs.filter(q => q !== L && !fuera.has(q) && q.col !== 'verde' && [q.a, q.b].every(enGiro) && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < R && tangente(q));
                         const pts = [].concat(...arco.map(c => c.t.puntos));
                         largos.forEach(q => pts.push(q.a, q.b));
-                        if (pts.length < 4 || (arco.length + largos.length < 2 && !arco.some(c => this.largo(c.t.puntos) > 0.5 * R))) return;
+                        if (pts.length < 4 || !arco.length || (arco.length + largos.length < 2 && !arco.some(c => this.largo(c.t.puntos) > 0.5 * R))) return;
                         // el arco tiene que recorrer el giro: desde cerca de la punta de la hoja hasta cerca de la pared
                         const hx = (T.x - H.x) / R, hy = (T.y - H.y) / R;
                         const angs = pts.map(p => Math.acos(Math.max(-1, Math.min(1, ((p.x - H.x) * hx + (p.y - H.y) * hy) / (Math.hypot(p.x - H.x, p.y - H.y) || 1)))) * 180 / Math.PI);
                         if (Math.min(...angs) > 35 || Math.max(...angs) < 45) return;
                         const cajas = new Set(angs.filter(a => a <= 100).map(a => Math.min(5, Math.floor(a / 15))));
                         if (cajas.size < 3) return;
+                        // el arco tiene que estar dibujado (trazos cortos o curvos): con solo trozos de pared no hay puerta
+                        const angA = [].concat(...arco.map(c => c.t.puntos)).map(p => Math.acos(Math.max(-1, Math.min(1, ((p.x - H.x) * hx + (p.y - H.y) * hy) / (Math.hypot(p.x - H.x, p.y - H.y) || 1)))) * 180 / Math.PI);
+                        if (new Set(angA.filter(a => a <= 100).map(a => Math.min(5, Math.floor(a / 15)))).size < 2) return;
                         const u = { x: (W.q.b.x - W.q.a.x) / W.Lq, y: (W.q.b.y - W.q.a.y) / W.Lq };
                         const lado = pts.reduce((s, p) => s + ((p.x - H.x) * u.x + (p.y - H.y) * u.y), 0);
                         const dir = lado >= 0 ? u : { x: -u.x, y: -u.y };
@@ -2411,6 +2445,26 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 const huecosLinea = [];
                 const limpios = this.limpiar(segs.filter(s => s.col !== 'verde'), huecosLinea);
                 const verdes = segs.filter(s => s.col === 'verde');
+                // pared que se queda corta antes de llegar a otra (hueco de paso o puerta sin hoja dibujada): se alarga y el trozo es un hueco
+                try {
+                    limpios.forEach(sg => ['a', 'b'].forEach(k => {
+                        const p = sg[k], o = k === 'a' ? sg.b : sg.a, L = Math.hypot(p.x - o.x, p.y - o.y) || 1, ux = (p.x - o.x) / L, uy = (p.y - o.y) / L;
+                        const suelto = !limpios.some(q => q !== sg && (Math.hypot(q.a.x - p.x, q.a.y - p.y) < 5 || Math.hypot(q.b.x - p.x, q.b.y - p.y) < 5 || (r => r.d < 4 && r.t > -0.02 && r.t < 1.02)(this.proy(p, q.a, q.b))));
+                        if (!suelto || L < 30) return;
+                        let best = null;
+                        limpios.forEach(q => {
+                            if (q === sg) return;
+                            const qx = q.b.x - q.a.x, qy = q.b.y - q.a.y, Lq = Math.hypot(qx, qy) || 1;
+                            if (Math.abs((qx * ux + qy * uy) / Lq) > 0.3) return;   // tiene que ir más o menos de través
+                            const den = ux * qy - uy * qx; if (Math.abs(den) < 1e-9) return;
+                            const d = ((q.a.x - p.x) * qy - (q.a.y - p.y) * qx) / den, u = ((q.a.x - p.x) * uy - (q.a.y - p.y) * ux) / den;
+                            if (d > 8 && d < 55 && u > 0.02 && u < 0.98 && (!best || d < best.d)) best = { d, x: p.x + ux * d, y: p.y + uy * d };
+                        });
+                        if (!best) return;
+                        huecosLinea.push({ a: { x: p.x, y: p.y }, b: { x: best.x, y: best.y }, col: sg.col });
+                        sg[k] = { x: Math.round(best.x * 10) / 10, y: Math.round(best.y * 10) / 10 };
+                    }));
+                } catch (e) { console.warn('alargar', e); }
                 const tramos = this.partir(limpios);
                 const rayita = c => {
                     const pts = c.t.puntos, L = this.largo(pts), ch = Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y);
@@ -2579,7 +2633,17 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         const usadas = {};
                         const clave = e => { const l = String(e.inicial || '').toUpperCase(); if (/^SC/.test(l)) return 'S'; if (/^H\d/.test(l)) return l.slice(0, 2); if (/^H/.test(l)) return 'H'; return l.slice(0, l === 'AP' ? 2 : 1); };
                         const orden = estancias.slice().sort((a, b) => (a.y - b.y) || (a.x - b.x));
+                        // varias piezas con la misma letra (B, AP): la mayor superficie va a la pieza más grande
+                        const areaPx = e => { const P = e.poly || []; let A = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; A += p[0] * q[1] - q[0] * p[1]; } return Math.abs(A / 2); };
+                        const porRango = new Map();
+                        ['B', 'AP', 'S', 'C', 'R'].forEach(k => {
+                            const grupo = orden.filter(e => clave(e) === k && !e.supManual), lista = franja.sup[k];
+                            if (grupo.length < 2 || !lista || lista.length < 2 || grupo.some(e => !(areaPx(e) > 0))) return;
+                            const gs = grupo.slice().sort((a, b) => areaPx(b) - areaPx(a)), vs = lista.slice().sort((a, b) => b - a);
+                            gs.forEach((e, i) => { if (i < vs.length) porRango.set(e, vs[i]); });
+                        });
                         orden.forEach(e => {
+                            if (porRango.has(e)) { if (!e.supManual) { e.sup = porRango.get(e); e.supLaser = true; } return; }
                             let k = clave(e); if (!k) return;
                             let lista = franja.sup[k];
                             if (k === 'H') { const libre = ['H1', 'H2', 'H3', 'H4', 'H5'].find(h => franja.sup[h] && !usadas[h]); if (libre) { usadas[libre] = 1; lista = franja.sup[libre]; } else lista = null; }
@@ -2747,8 +2811,11 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     const L = pts.b[1] - pts.b[0], st = Math.floor(L / cnt); if (st < 8 || st * cnt !== L) return;
                     const P = []; for (let i = 0; i < cnt; i++) { const o = pts.b[0] + i * st; P.push([dv.getFloat32(o, true), dv.getFloat32(o + 4, true)]); }
                     const pr = byId[refUuid(M[0])], pm = pr && val(pr);
-                    const T = pm && pm.f === 4 && pm.m ? transf(mapa(pm)) : null;
-                    out.push({ id: (uid ? hex(uid.b).slice(0, 12) : 'c') + (n++).toString(36), pts: P, T });
+                    const PM = pm && pm.f === 4 && pm.m ? mapa(pm) : null, T = PM ? transf(PM) : null;
+                    // color de la tinta (r, g, b entre 0 y 1)
+                    let ink = null;
+                    try { const w = l => { for (const x of l || []) { if (x.f === 1 && x.m && x.m.length >= 3 && x.m.every(y => y.d && y.d[1] - y.d[0] === 4)) return x.m.slice(0, 3).map(y => dv.getFloat32(y.d[0], true)); if (x.m) { const r = w(x.m); if (r) return r; } } return null; }; ink = PM && PM[2] ? w(PM[2]) : null; } catch (e) { }
+                    out.push({ id: (uid ? hex(uid.b).slice(0, 12) : 'c') + (n++).toString(36), pts: P, T, ink });
                 });
                 if (!out.length) return null;
                 out.forEach(t => { t.cands = todasT; });
@@ -2773,20 +2840,29 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     return { W, H, rgb, alfa };
                 } catch (e) { console.warn('imagen AP', e); return null; }
             },
-            colorDe(img, pts, ox, oy) {
+            colorDe(img, pts, ox, oy, quiere) {
                 if (!img) return { col: '#0f172a', ok: true };
                 let n = 0, h = 0, r = 0, g = 0, bb = 0;
                 pts.forEach(([X, Y]) => {
                     const u = Math.round((X - ox) * 2), v = Math.round((Y - oy) * 2); n++;
                     let mejor = -1, mi = -1;
                     for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const uu = u + dx, vv = v + dy; if (uu < 0 || vv < 0 || uu >= img.W || vv >= img.H) continue; const k = vv * img.W + uu, a = img.alfa ? img.alfa[k] : 255; if (a > mejor) { mejor = a; mi = k; } }
+                    if (quiere && mejor > 60) {
+                        // solo cuenta si por allí cerca hay tinta de ese color (debajo de un trazo rojo puede haber uno azul)
+                        let hay = false;
+                        for (let dy = -2; dy <= 2 && !hay; dy++) for (let dx = -2; dx <= 2 && !hay; dx++) { const uu = u + dx, vv = v + dy; if (uu < 0 || vv < 0 || uu >= img.W || vv >= img.H) continue; const k = vv * img.W + uu; if ((img.alfa ? img.alfa[k] : 255) > 60 && this.paleta(img.rgb[k * 3], img.rgb[k * 3 + 1], img.rgb[k * 3 + 2]) === quiere) hay = true; }
+                        if (!hay) return;
+                    }
                     if (mejor > 60) { h++; r += img.rgb[mi * 3]; g += img.rgb[mi * 3 + 1]; bb += img.rgb[mi * 3 + 2]; }
                 });
                 if (!h) return { col: '#0f172a', ok: n < 3, fr: 0 };
                 r /= h; g /= h; bb /= h;
-                const pal = [['#0f172a', 20, 20, 30], ['#0284c7', 21, 126, 251], ['#dc2626', 252, 49, 66], ['#16a34a', 40, 160, 60], ['#eab308', 250, 205, 30]];
-                const col = pal.reduce((a, p) => { const d = (p[1] - r) ** 2 + (p[2] - g) ** 2 + (p[3] - bb) ** 2; return d < a.d ? { d, c: p[0] } : a; }, { d: 1e12, c: '#0f172a' }).c;
+                const col = this.paleta(r, g, bb);
                 return { col, ok: h / n >= 0.3, fr: h / n };
+            },
+            paleta(r, g, bb) {
+                const pal = [['#0f172a', 20, 20, 30], ['#0284c7', 21, 126, 251], ['#dc2626', 252, 49, 66], ['#16a34a', 40, 160, 60], ['#eab308', 250, 205, 30]];
+                return pal.reduce((a, p) => { const d = (p[1] - r) ** 2 + (p[2] - g) ** 2 + (p[3] - bb) ** 2; return d < a.d ? { d, c: p[0] } : a; }, { d: 1e12, c: '#0f172a' }).c;
             },
             // devuelve [{ancho, alto, trazos:[{id, color, puntos:[{x,y}]}]}] en puntos PDF (origen arriba a la izquierda)
             async leer(arrayBuffer) {
@@ -2817,10 +2893,12 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         const img = await this.imagenAP(u8, txt, objs, a);
                         lista.forEach((t, i) => {
                             // su posición (o, si el dibujo no coincide, la de otro movimiento con el lazo: la imagen dice cuál es la buena)
-                            let pts = this.aplicarT(t.T, t.pts), c = this.colorDe(img, pts, ox, oy);
-                            if (!c.ok && img && t.cands) {
-                                [null].concat(t.cands).forEach(T => { const q = this.aplicarT(T, t.pts), cc = this.colorDe(img, q, ox, oy); if (cc.ok && (!c.ok || cc.fr > c.fr)) { c = cc; pts = q; } });
+                            const tinta = t.ink ? this.paleta(t.ink[0] * 255, t.ink[1] * 255, t.ink[2] * 255) : null;
+                            let pts = this.aplicarT(t.T, t.pts), c = this.colorDe(img, pts, ox, oy, tinta);
+                            if (c.fr < 0.8 && img && t.cands) {
+                                [null].concat(t.cands).forEach(T => { const q = this.aplicarT(T, t.pts), cc = this.colorDe(img, q, ox, oy, tinta); if (cc.ok && (!c.ok || cc.fr > c.fr + 0.05)) { c = cc; pts = q; } });
                             }
+                            if (tinta && img) c.col = tinta;
                             if (!c.ok) return;
                             trazos.push({ id: 'p' + (t.id || (a + '_' + i)), color: c.col, puntos: pts.map(([x, y]) => ({ x, y })) });
                         });
@@ -3169,10 +3247,43 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     };
                     const sup = Math.abs(this.areaRing(zona[0][0]));
                     const cerca = (q, base) => (l, s, c) => Math.hypot(c[0] - q[0], c[1] - q[1]) + (base ? base(l, s, c) * 0.05 : 0);
+                    // plato de ducha dibujado como un rectángulo con una X (dos diagonales que se cruzan)
+                    let ducha = null;
+                    if (esBano) {
+                        // cada tramo recto de lo dibujado en amarillo (la X puede ir en un solo trazo, como una pajarita)
+                        const segsD = dets.filter(t => /^(aparato|amarillo)$/.test(t.clase)).map(t => { const a = g.aReal(t.x1, t.y1), b = g.aReal(t.x2, t.y2); return { t, a, b, L: Math.hypot(b[0] - a[0], b[1] - a[1]) }; });
+                        const ang = q => Math.abs(Math.atan2(q.b[1] - q.a[1], q.b[0] - q.a[0]) * 180 / Math.PI) % 90;
+                        const diags = segsD.filter(q => q.L > 0.15 && ang(q) > 7 && ang(q) < 83);
+                        const cruza = (p, q) => { const d = (p.b[0] - p.a[0]) * (q.b[1] - q.a[1]) - (p.b[1] - p.a[1]) * (q.b[0] - q.a[0]); if (Math.abs(d) < 1e-9) return false; const t = ((q.a[0] - p.a[0]) * (q.b[1] - q.a[1]) - (q.a[1] - p.a[1]) * (q.b[0] - q.a[0])) / d, u = ((q.a[0] - p.a[0]) * (p.b[1] - p.a[1]) - (q.a[1] - p.a[1]) * (p.b[0] - p.a[0])) / d; return t > 0.08 && t < 0.92 && u > 0.08 && u < 0.92; };
+                        for (let i = 0; i < diags.length && !ducha; i++) for (let j = i + 1; j < diags.length && !ducha; j++) if (cruza(diags[i], diags[j])) {
+                            const pts = [diags[i].a, diags[i].b, diags[j].a, diags[j].b];
+                            ducha = { x0: Math.min(...pts.map(p => p[0])), x1: Math.max(...pts.map(p => p[0])), y0: Math.min(...pts.map(p => p[1])), y1: Math.max(...pts.map(p => p[1])), trz: [] };
+                        }
+                        // el rectángulo entero: lo que está pegado a la X
+                        if (ducha) for (let k = 0; k < 4; k++) segsD.forEach(q => {
+                            const toca = [q.a, q.b].some(p => p[0] > ducha.x0 - 0.08 && p[0] < ducha.x1 + 0.08 && p[1] > ducha.y0 - 0.08 && p[1] < ducha.y1 + 0.08);
+                            if (!toca || q.L > 2) return;
+                            [q.a, q.b].forEach(p => { ducha.x0 = Math.min(ducha.x0, p[0]); ducha.x1 = Math.max(ducha.x1, p[0]); ducha.y0 = Math.min(ducha.y0, p[1]); ducha.y1 = Math.max(ducha.y1, p[1]); });
+                        });
+                        if (ducha && (ducha.x1 - ducha.x0 > 2.2 || ducha.y1 - ducha.y0 > 2.2)) ducha = null;
+                        if (ducha) {
+                            // fuera de las pistas de aparatos; se dibuja tal cual (rectángulo con la X) y ocupa su sitio
+                            const quitar = new Set(ducha.trz.map(q => q.ts[0]));
+                            for (let i = pistas.length - 1; i >= 0; i--) { const pi = pistas[i]; if (pi.c[0] > ducha.x0 - 0.05 && pi.c[0] < ducha.x1 + 0.05 && pi.c[1] > ducha.y0 - 0.05 && pi.c[1] < ducha.y1 + 0.05) pistas.splice(i, 1); }
+                            {
+                                const R = [[ducha.x0, ducha.y0], [ducha.x1, ducha.y0], [ducha.x1, ducha.y1], [ducha.x0, ducha.y1]];
+                                for (let i = 0; i < 4; i++) lin.push([R[i], R[(i + 1) % 4]]);
+                                lin.push([R[0], R[2]]); lin.push([R[1], R[3]]);
+                                const r = R.concat([R[0]]); obst.push([[r]]);
+                                colocados.push([(ducha.x0 + ducha.x1) / 2, (ducha.y0 + ducha.y1) / 2]);
+                                ducha.dibujada = true;
+                            }
+                        }
+                    }
                     if (esBano) {
                         const pBan = pistas.filter(q => q.clase === 'banera' || (q.clase === 'aparato' && q.tam >= 0.9));
                         const pPeq = pistas.filter(q => q.clase === 'aparato' && q.tam < 0.9).sort((a, b) => b.tam - a.tam);
-                        if (sup >= 2.4 || pBan.length) {
+                        if (!(ducha && ducha.dibujada) && (sup >= 2.4 || pBan.length)) {
                             const cB = pBan.length ? [pBan.reduce((a, q) => a + q.c[0], 0) / pBan.length, pBan.reduce((a, q) => a + q.c[1], 0) / pBan.length] : null;
                             let b = buscar(1.36, 0.70, 0, cB ? cerca(cB) : esquina(1.36));
                             if (b) poner('BANERA_136_H', b.l, b.s, 0.35, 1.36, 0.70);
@@ -6735,7 +6846,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v52</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v53</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
