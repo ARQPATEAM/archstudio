@@ -1423,6 +1423,7 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                 // garaje (G) y trastero (T): espacios no habitables
                 const esNH = e => /^(GARATGE|GARAJE|TRASTER)/i.test(String(e.nombre || ''));
                 const partV = [], nhPlanta = [];
+                const secciones = app.seccionesFachada(v);
                 let nMed = 0;
                 {
                     const hs = v.hojasPlano || [];
@@ -1462,12 +1463,12 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                             cerr.push(m);
                             return;
                         }
-                        const o = app.orientacionMuro(t, hoja);
-                        cont[o] = (cont[o] || 0) + 1;
-                        const n = `${prefPlanta}MUR_${o}${cont[o]}`;
-                        nombres[t.id] = { n, o };
-                        const f = this.clon(CEX_MUESTRAS.fachada);
-                        f[0] = n; f[2] = this.sup(t.longitud * altura); f[3] = { $f: comp[1] }; f[4] = { $f: comp[2] }; f[5] = this.ORIENT[o]; f[6] = comp[0];
+                    });
+                    // fachadas: un cerramiento por tramo recto (MUR_S1, MUR_S2…), como los pones tú; no se suman por orientación
+                    secciones.filter(g => g.ih === ih).forEach(g => {
+                        g.ids.forEach(id => { nombres[id] = { n: g.nombre, o: g.o }; });
+                        const t = { longitud: g.longitud }, n = g.nombre, f = this.clon(CEX_MUESTRAS.fachada);
+                        f[0] = n; f[2] = this.sup(t.longitud * altura); f[3] = { $f: comp[1] }; f[4] = { $f: comp[2] }; f[5] = this.ORIENT[g.o]; f[6] = comp[0];
                         f[10] = this.num(t.longitud); f[11] = this.num(altura);
                         cerr.push(f);
                         pt(`PT Pilar integrado en fachada-${n}`, 'Pilar integrado en fachada', 1.05, Math.max(1, Math.round(t.longitud / 5)) * altura, n);
@@ -5877,6 +5878,24 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 }
             }
 
+            // Tramos de fachada para el CE3X: cada pared recta de fachada (aunque le lleguen tabiques) es un cerramiento: MUR_S1, MUR_S2…
+            seccionesFachada(v) {
+                const out = [], cont = {};
+                (v && v.hojasPlano || []).forEach((hoja, ih) => {
+                    const pref = (v.hojasPlano.length > 1) ? `P${ih}_` : '';
+                    const tr = hoja.trazos || [], grupos = new Map();
+                    tr.forEach(t => {
+                        if (t.tipo !== 'muro' || t.clase !== 'fachada' || !(t.longitud > 0)) return;
+                        const o = this.orientacionMuro(t, hoja);
+                        const k = (t.padre != null ? 'p' + t.padre : 'm' + t.id) + '|' + o;
+                        if (!grupos.has(k)) grupos.set(k, { hoja, ih, o, longitud: 0, ids: [] });
+                        const g = grupos.get(k); g.longitud += t.longitud; g.ids.push(t.id);
+                    });
+                    grupos.forEach(g => { cont[g.o] = (cont[g.o] || 0) + 1; g.nombre = `${pref}MUR_${g.o}${cont[g.o]}`; out.push(g); });
+                });
+                return out;
+            }
+
             // Superficies de la envolvente a partir de las cotas apuntadas en el plano
             calcularEnvolvente(v) {
                 v = v || this.getActual();
@@ -5905,6 +5924,12 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         if (res.orient[o]) { res.orient[o].huecos += area; res.orient[o].nHuecos++; }
                     });
                 });
+                // tramo a tramo (como se pasa al CE3X)
+                res.secciones = this.seccionesFachada(v).map(g => {
+                    const set = new Set(g.ids);
+                    const hs = (g.hoja.trazos || []).filter(t => t.tipo === 'hueco' && set.has(t.muroId) && t.ancho > 0 && t.alto > 0);
+                    return { nombre: g.nombre, o: g.o, planta: g.hoja.nombre, longitud: g.longitud, bruta: g.longitud * altura, huecos: hs.reduce((a, t) => a + t.ancho * t.alto, 0), nHuecos: hs.length };
+                });
                 return res;
             }
 
@@ -5926,9 +5951,10 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         <span class="text-xs text-slate-500">Altura libre: <strong class="mono">${f(e.altura)} m</strong> (paso CEE)</span>
                     </div>
                     <div class="overflow-x-auto"><table class="w-full text-sm">
-                        <thead><tr class="text-left text-slate-500 border-b border-slate-200"><th class="py-1.5 pr-2">Orientación</th><th class="py-1.5 px-2 text-right">Longitud</th><th class="py-1.5 px-2 text-right">Fachada bruta</th><th class="py-1.5 px-2 text-right">Huecos</th><th class="py-1.5 pl-2 text-right">Muro neto</th></tr></thead>
+                        <thead><tr class="text-left text-slate-500 border-b border-slate-200"><th class="py-1.5 pr-2">Fachada</th><th class="py-1.5 px-2 text-right">Longitud</th><th class="py-1.5 px-2 text-right">Fachada bruta</th><th class="py-1.5 px-2 text-right">Huecos</th><th class="py-1.5 pl-2 text-right">Muro neto</th></tr></thead>
                         <tbody>
-                            ${orden.map(o => { const r = e.orient[o]; return `<tr class="border-b border-slate-100"><td class="py-1.5 pr-2 font-bold">${o}</td><td class="py-1.5 px-2 text-right mono">${f(r.longitud)} m</td><td class="py-1.5 px-2 text-right mono">${f(r.bruta)} m²</td><td class="py-1.5 px-2 text-right mono">${f(r.huecos)} m² (${r.nHuecos})</td><td class="py-1.5 pl-2 text-right mono font-bold text-emerald-700">${f(Math.max(0, r.bruta - r.huecos))} m²</td></tr>`; }).join('')}
+                            ${(e.secciones || []).map(r => `<tr class="border-b border-slate-100"><td class="py-1.5 pr-2 font-bold">${r.nombre}</td><td class="py-1.5 px-2 text-right mono">${f(r.longitud)} m</td><td class="py-1.5 px-2 text-right mono">${f(r.bruta)} m²</td><td class="py-1.5 px-2 text-right mono">${f(r.huecos)} m² (${r.nHuecos})</td><td class="py-1.5 pl-2 text-right mono font-bold text-emerald-700">${f(Math.max(0, r.bruta - r.huecos))} m²</td></tr>`).join('')}
+                            ${[].map(o => { const r = e.orient[o]; return `<tr class="border-b border-slate-100"><td class="py-1.5 pr-2 font-bold">${o}</td><td class="py-1.5 px-2 text-right mono">${f(r.longitud)} m</td><td class="py-1.5 px-2 text-right mono">${f(r.bruta)} m²</td><td class="py-1.5 px-2 text-right mono">${f(r.huecos)} m² (${r.nHuecos})</td><td class="py-1.5 pl-2 text-right mono font-bold text-emerald-700">${f(Math.max(0, r.bruta - r.huecos))} m²</td></tr>`; }).join('')}
                             ${e.medianera.longitud ? `<tr class="border-b border-slate-100 text-orange-800"><td class="py-1.5 pr-2 font-bold">Medianera</td><td class="py-1.5 px-2 text-right mono">${f(e.medianera.longitud)} m</td><td class="py-1.5 px-2 text-right mono">${f(e.medianera.area)} m²</td><td></td><td></td></tr>` : ''}
                         </tbody>
                     </table></div>
@@ -5937,7 +5963,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
 
             textoEnvolvente(v) {
                 const e = this.calcularEnvolvente(v), f = n => this.fmtM(n);
-                const filas = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'].filter(o => e.orient[o]).map(o => { const r = e.orient[o]; return `  ${o}: fachada ${f(r.longitud)} m × ${f(e.altura)} m = ${f(r.bruta)} m² · huecos ${f(r.huecos)} m² (${r.nHuecos}) · muro neto ${f(Math.max(0, r.bruta - r.huecos))} m²`; });
+                const filas = (e.secciones || []).map(r => `  ${r.nombre} (${r.planta}): ${f(r.longitud)} m × ${f(e.altura)} m = ${f(r.bruta)} m² · huecos ${f(r.huecos)} m² (${r.nHuecos}) · muro neto ${f(Math.max(0, r.bruta - r.huecos))} m²`).concat([].map(o => { const r = e.orient[o]; return `  ${o}: fachada ${f(r.longitud)} m × ${f(e.altura)} m = ${f(r.bruta)} m² · huecos ${f(r.huecos)} m² (${r.nHuecos}) · muro neto ${f(Math.max(0, r.bruta - r.huecos))} m²`; }));
                 if (e.medianera.longitud) filas.push(`  Medianera: ${f(e.medianera.longitud)} m = ${f(e.medianera.area)} m²`);
                 e.huecos.forEach(h => filas.push(`  ${h.clase === 'puerta' ? 'Puerta' : 'Ventana'} ${h.orientacion} (${h.planta}): ${f(h.ancho)} × ${f(h.alto)} = ${f(h.area)} m²`));
                 if (e.pendientes) filas.push(`  ⚠ Faltan ${e.pendientes} cotas por apuntar en el plano`);
@@ -6848,7 +6874,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v54</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v55</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
