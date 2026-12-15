@@ -777,6 +777,7 @@ return{createIcons:function(){document.querySelectorAll('i[data-lucide]').forEac
                                         <button onclick="app.setColor('#0284c7')" data-color="#0284c7" class="swatch bg-sky-600" title="Color"></button>
                                         <button onclick="app.setColor('#dc2626')" data-color="#dc2626" class="swatch bg-red-600" title="Rojo: fachada"></button>
                                         <button onclick="app.setColor('#16a34a')" data-color="#16a34a" class="swatch bg-green-600" title="Verde: ventanas"></button>
+                                        <button onclick="app.setColor('#eab308')" data-color="#eab308" class="swatch" style="background:#eab308" title="Amarillo: puertas, baño y cocina (solo plano)"></button>
                                         <button onclick="app.deshacerPlano()" class="w-11 h-11 flex items-center justify-center bg-white border border-slate-200 rounded-xl shadow-sm" title="Deshacer"><i data-lucide="undo-2" class="w-5 h-5"></i></button>
                                         <button id="btnVerInterp" onclick="app.toggleInterpretacion()" class="tool-btn is-active" title="Ver lo que ha interpretado la app"><i data-lucide="scan-eye" class="w-[18px] h-[18px]"></i> Interpretación</button>
                                         <button onclick="app.abrirLetra()" class="tool-btn" title="Enseñar a la app tu forma de escribir los números"><i data-lucide="pen-line" class="w-[18px] h-[18px]"></i> Mi letra</button>
@@ -1479,7 +1480,7 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                     });
                     const nh = {};
                     tr.forEach(t => {
-                        if (t.tipo !== 'hueco' || !(t.ancho > 0 && t.alto > 0)) return;
+                        if (t.tipo !== 'hueco' || t.amarillo || !(t.ancho > 0 && t.alto > 0)) return;   // lo amarillo (puertas) no cuenta para el CEE
                         const m = nombres[t.muroId];
                         if (!m || typeof m === 'string') return;
                         const h = this.clon(CEX_MUESTRAS.hueco);
@@ -1777,7 +1778,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
         };
 
         // === INTERPRETACIÓN DEL CROQUIS A MANO ALZADA ===
-        // Rojo = fachada · Negro = medianera / zona común · Azul = tabiques y medidas interiores · Verde = ventanas "ancho x alto".
+        // Rojo = fachada · Negro = medianera / zona común · Azul = tabiques y medidas interiores · Verde = ventanas "ancho x alto" · Amarillo = puertas, baño y cocina (solo para el plano, nunca para el CEE).
         const CROQUIS = {
             COLORES: { '#0f172a': 'negro', '#0284c7': 'azul', '#dc2626': 'rojo', '#16a34a': 'verde', '#eab308': 'amarillo' },
             CLASE: { rojo: 'fachada', negro: 'medianera', azul: 'interior' },
@@ -1965,13 +1966,13 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 return null;
             },
             trocear(hoja) {
-                const segs = [], cortos = [], circulos = [], aparatos = [];
+                const segs = [], cortos = [], circulos = [], aparatos = [], amarillos = [];
                 (hoja.trazos || []).forEach(t => {
                     if (t.tipo !== 'lapiz' || !t.puntos || t.puntos.length < 2 || t.color === '#ffffff') return;
                     if (hoja.plantilla && this.zonaPlantilla(t)) return;
                     if (!t.id) t.id = 'k' + Math.random().toString(36).slice(2, 9);
                     const col = this.colorDe(t.color), bb = this.bbox(t.puntos), L = this.largo(t.puntos);
-                    if (col === 'amarillo') { aparatos.push(t); return; }   // amarillo: muebles, aparatos, chimeneas, escalones… nunca pared ni cota
+                    if (col === 'amarillo') { amarillos.push(t); return; }   // amarillo: puertas, muebles, aparatos de baño y cocina… nunca pared, cota ni CEE
                     const P0 = t.puntos[0], P1 = t.puntos[t.puntos.length - 1], D = Math.max(bb.w, bb.h);
                     const gap = Math.hypot(P1.x - P0.x, P1.y - P0.y);
                     if (D > 18 && D < 110 && Math.min(bb.w, bb.h) > 0.55 * D && L < 4.6 * D && ((gap < 0.35 * D && L > 2.2 * D) || (gap < 0.75 * D && L > 1.75 * D && this.arcoCerrado(t.puntos, bb)))) { bb.src = t.id; circulos.push(bb); return; }
@@ -2049,7 +2050,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 });
                 // el lazo de un círculo-aparato también se dibuja como aparato
                 (hoja.trazos || []).forEach(t => { if (t.tipo === 'lapiz' && circulos.some(b => b.aparato && b.src === t.id)) aparatos.push(t); });
-                return { segs, cortos: quedan, circulos: circulos.filter(b => !b.aparato), aparatos };
+                return { segs, cortos: quedan, circulos: circulos.filter(b => !b.aparato), aparatos, amarillos };
             },
             palabras(cortos, hoja, lineas) {
                 const n = cortos.length, padre = cortos.map((_, i) => i);
@@ -2278,7 +2279,18 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
 
 
             // ------------------------------------------------------------------ puertas: hoja (línea larga) + marca de inicio (línea corta) + arco discontinuo
-            detectarPuertas(segs, cortos) {
+            // lo amarillo se parte en rayas rectas (hoja de puerta, línea de final de puerta) y trazos sueltos (arco discontinuo, aparatos)
+            trozosAmarillos(trazos) {
+                const segs = [], cortos = [];
+                trazos.forEach(t => {
+                    const P = t.puntos, a = P[0], b = P[P.length - 1], ch = Math.hypot(b.x - a.x, b.y - a.y), L = this.largo(P);
+                    if (ch >= 12 && L < 1.15 * ch + 2 && this.dp(P, Math.max(2.5, 0.07 * ch)).length === 2) segs.push({ a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, col: 'amarillo', src: t.id });
+                    else cortos.push({ t, col: 'amarillo', bb: this.bbox(P) });
+                });
+                return { segs, cortos };
+            },
+            // am = true: solo puertas amarillas (hoja amarilla con bisagra en una pared de otro color, arco y rayita amarillos)
+            detectarPuertas(segs, cortos, am) {
                 const puertas = [], fuera = new Set(), fueraC = new Set();
                 let X0 = 1e9, Y0 = 1e9, X1 = -1e9, Y1 = -1e9;
                 segs.forEach(q => [q.a, q.b].forEach(p => { X0 = Math.min(X0, p.x); Y0 = Math.min(Y0, p.y); X1 = Math.max(X1, p.x); Y1 = Math.max(Y1, p.y); }));
@@ -2299,15 +2311,15 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     return r.d < 10 && r.t > 0 && r.t < 1 && cosQ(q, propio) < 0.9;
                 });
                 segs.forEach(L => {
-                    if (fuera.has(L) || L.col === 'verde') return;
+                    if (fuera.has(L) || L.col === 'verde' || (am && L.col !== 'amarillo')) return;
                     const R = Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y);
-                    if (R < 18 || R > Math.min(Rmax, 70)) return;   // una puerta no pasa de ~1 m (≈ 70 px en A4)
+                    if (R < 18 || R > (am ? 100 : Math.min(Rmax, 70))) return;   // una puerta no pasa de ~1 m (≈ 70 px en A4)
                     [[L.a, L.b], [L.b, L.a]].forEach(([H, T]) => {
                         if (fuera.has(L)) return;
                         // la bisagra cae sobre una pared más o menos perpendicular; la punta queda suelta
                         let W = null;
                         segs.forEach(q => {
-                            if (q === L || fuera.has(q) || q.col === 'verde') return;
+                            if (q === L || fuera.has(q) || q.col === 'verde' || (am && q.col === 'amarillo')) return;
                             const r = this.proy(H, q.a, q.b), Lq = Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y);
                             if (r.d > 14 || r.t < -16 / Lq || r.t > 1 + 16 / Lq) return;
                             const c = Math.abs(((q.b.x - q.a.x) * (T.x - H.x) + (q.b.y - q.a.y) * (T.y - H.y)) / (Lq * R));
@@ -2323,7 +2335,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         const rayaArco = c => { const P = c.t.puntos, ch = Math.hypot(P[P.length - 1].x - P[0].x, P[P.length - 1].y - P[0].y), Lc = this.largo(P); return Lc < 1.5 * ch + 3 || Lc > 0.6 * R && ch > 0.45 * R; };
                         const sobreArco = c => c.col !== 'verde' && c.t.puntos.every(enGiro) && rayaArco(c);
                         const arco = cortos.filter(c => !fueraC.has(c) && sobreArco(c));
-                        const largos = segs.filter(q => q !== L && !fuera.has(q) && q.col !== 'verde' && [q.a, q.b].every(enGiro) && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < R && tangente(q));
+                        const largos = segs.filter(q => q !== L && !fuera.has(q) && q.col !== 'verde' && (!am || q.col === 'amarillo') && [q.a, q.b].every(enGiro) && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < R && tangente(q));
                         const pts = [].concat(...arco.map(c => c.t.puntos));
                         largos.forEach(q => pts.push(q.a, q.b));
                         if (pts.length < 4 || !arco.length || (arco.length + largos.length < 2 && !arco.some(c => this.largo(c.t.puntos) > 0.5 * R))) return;
@@ -2345,18 +2357,24 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         fuera.add(L); arco.forEach(c => fueraC.add(c)); largos.forEach(q => fuera.add(q));
                         // la rayita de inicio de la puerta marca el final del hueco (si está, manda sobre el largo de la hoja)
                         let sE = R, mejorJ = null;
-                        cortos.forEach(c => {
+                        // en amarillo la rayita final cuenta aunque se haya tomado por un trozo del arco; manda la que queda más centrada en la pared
+                        const marcas = cortos.concat(am ? segs.filter(q => q !== L && q.col === 'amarillo' && (!fuera.has(q) || largos.includes(q))).map(q => ({ col: q.col, seg: q, bb: this.bbox([q.a, q.b]) })) : []);
+                        let dJ = 1e9;
+                        marcas.forEach(c => {
                             if (c.col === 'verde') return;
                             const cx = (c.bb.x0 + c.bb.x1) / 2, cy = (c.bb.y0 + c.bb.y1) / 2, r = this.proy({ x: cx, y: cy }, W.q.a, W.q.b);
-                            if (r.d > 8 || Math.max(c.bb.x1 - c.bb.x0, c.bb.y1 - c.bb.y0) > 0.7 * R) return;
+                            // la rayita puede cruzar la pared o arrancar de ella
+                            const dMin = c.seg ? Math.min(r.d, this.proy(c.seg.a, W.q.a, W.q.b).d, this.proy(c.seg.b, W.q.a, W.q.b).d) : r.d;
+                            if (dMin > 8 || Math.max(c.bb.x1 - c.bb.x0, c.bb.y1 - c.bb.y0) > 0.7 * R) return;
                             const s = (cx - H.x) * dir.x + (cy - H.y) * dir.y;
-                            if (s > 0.4 * R && s < 1.3 * R && (!mejorJ || Math.abs(s - R) < Math.abs(mejorJ - R))) mejorJ = s;
+                            if (!(s > 0.4 * R && s < 1.3 * R)) return;
+                            if (am ? r.d < dJ - 1 || (Math.abs(r.d - dJ) <= 1 && Math.abs(s - R) < Math.abs(mejorJ - R)) : (!mejorJ || Math.abs(s - R) < Math.abs(mejorJ - R))) { mejorJ = s; dJ = r.d; }
                         });
                         if (mejorJ) sE = mejorJ;
                         const E = { x: H.x + dir.x * sE, y: H.y + dir.y * sE };
                         // marca de inicio (línea corta) junto al final del hueco
                         cortos.forEach(c => { const bb = c.bb; if (c.col !== 'verde' && Math.hypot((bb.x0 + bb.x1) / 2 - E.x, (bb.y0 + bb.y1) / 2 - E.y) < Math.max(14, 0.35 * R)) fueraC.add(c); });
-                        segs.forEach(q => { if (q !== L && !fuera.has(q) && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < 0.6 * R && (Math.hypot(q.a.x - E.x, q.a.y - E.y) < 0.35 * R || Math.hypot(q.b.x - E.x, q.b.y - E.y) < 0.35 * R)) fuera.add(q); });
+                        segs.forEach(q => { if (q !== L && !fuera.has(q) && (!am || q.col === 'amarillo') && Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < 0.6 * R && (Math.hypot(q.a.x - E.x, q.a.y - E.y) < 0.35 * R || Math.hypot(q.b.x - E.x, q.b.y - E.y) < 0.35 * R)) fuera.add(q); });
                         puertas.push({ H: { x: W.r.x, y: W.r.y }, E, dir, hoja: { x: (T.x - H.x) / R, y: (T.y - H.y) / R }, R, col: W.q.col });
                     });
                 });
@@ -2433,8 +2451,12 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 tro.circulos.forEach(c => { c.key = 'C' + (c.trazos || []).map(t => t.id).sort().join('|'); if (lect[c.key] != null) { c.letra = lect[c.key]; c.corregido = true; } });
                 tro.circulos.forEach(c => { c.valida = !!c.corregido || /^(S|SC|C|B|R|AP|H[1-9]?|G|T)$/.test(String(c.letra || '').toUpperCase()); });
                 tro.circulos.sort((a, b) => b.valida - a.valida);   // en una estancia manda el círculo con una letra válida
-                const dp = this.detectarPuertas(tro.segs, tro.cortos);
-                const cortos = tro.cortos.filter(c => !dp.fueraC.has(c));
+                // puertas: solo las dibujadas en amarillo. Lo demás amarillo (baño, cocina, muebles) va al plano como aparato
+                const am = this.trozosAmarillos(tro.amarillos || []);
+                const dp = this.detectarPuertas(tro.segs.concat(am.segs), am.cortos, true);
+                const usadosAm = new Set([...dp.fuera].map(q => q.src).concat([...dp.fueraC].map(c => c.t.id)));
+                (tro.amarillos || []).forEach(t => { if (!usadosAm.has(t.id)) tro.aparatos.push(t); });
+                const cortos = tro.cortos;
                 let segs = tro.segs.filter(q => !dp.fuera.has(q));
                 // escaleras y encimeras: se dibujan como líneas finas, no como paredes
                 const detalles = []; let zonasEnc = [];
@@ -2674,7 +2696,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     else { const ne = app.normalExterior(m, { trazos: muros }); nb = { x: -ne.nx, y: -ne.ny }; }
                     const abre = (d.hoja.x * nb.x + d.hoja.y * nb.y) >= 0 ? 1 : -1;
                     huecos.push({ id: id(), tipo: 'hueco', auto: true, clase: 'puerta', muroId: m.id, t: Math.round(Math.max(0.02, Math.min(0.98, best.r.t)) * 1000) / 1000,
-                        ancho: null, anchoPx: dW, alto: 2.1, bisagra: tH > best.r.t ? 1 : -1, abre, clave: 'P' + Math.round(C.x) + '_' + Math.round(C.y), px: C.x, py: C.y });
+                        ancho: null, anchoPx: dW, alto: 2.1, amarillo: true, bisagra: tH > best.r.t ? 1 : -1, abre, clave: 'P' + Math.round(C.x) + '_' + Math.round(C.y), px: C.x, py: C.y });
                 });
                 // huecos dejados en una línea = puertas o pasos
                 huecosLinea.forEach(g => {
@@ -5908,7 +5930,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 } else {
                     const nP = (hoja.palabras || []).length, nDud = (hoja.palabras || []).filter(w => !w.uso).length;
                     html = `<div class="text-sm text-slate-600 space-y-1">
-                        <div>Dibuja con el <strong>Apple Pencil</strong>: <span class="font-semibold text-red-600">rojo</span> fachada · <span class="font-semibold text-slate-900">negro</span> medianera · <span class="font-semibold text-sky-600">azul</span> tabiques y medidas · <span class="font-semibold text-green-600">verde</span> ventanas (ancho x alto en cm). Escribe las cotas junto a cada línea.</div>
+                        <div>Dibuja con el <strong>Apple Pencil</strong>: <span class="font-semibold text-red-600">rojo</span> fachada · <span class="font-semibold text-slate-900">negro</span> medianera · <span class="font-semibold text-sky-600">azul</span> tabiques y medidas · <span class="font-semibold text-green-600">verde</span> ventanas (ancho x alto en cm) · <span class="font-semibold" style="color:#ca8a04">amarillo</span> puertas (hoja, arco discontinuo y rayita final), baño y cocina: solo para el plano, no cuenta para el CEE ni lleva números. Escribe las cotas junto a cada línea.</div>
                         <div class="text-slate-500">Con el <strong>dedo</strong>: toca un número para corregir lo que he leído, una estancia para ponerle nombre o una pared para cambiar su tipo o poner una puerta.</div>
                         ${hoja.interpEstado ? `<div class="text-amber-700">⚠ ${hoja.interpEstado}</div>` : ''}
                         ${nDud ? `<div class="text-amber-700">${nDud} de ${nP} número(s) sin asignar (en amarillo): tócalos para revisarlos.</div>` : ''}
@@ -5962,7 +5984,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         r.longitud += t.longitud; r.bruta += t.longitud * altura;
                     });
                     tr.forEach(t => {
-                        if (t.tipo !== 'hueco' || !muros[t.muroId]) return;
+                        if (t.tipo !== 'hueco' || t.amarillo || !muros[t.muroId]) return;
                         if (!(t.ancho > 0 && t.alto > 0)) { res.pendientes++; return; }
                         const m = muros[t.muroId];
                         const o = m.clase === 'fachada' ? this.orientacionMuro(m, hoja) : 'Medianera';
@@ -5974,7 +5996,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 // tramo a tramo (como se pasa al CE3X)
                 res.secciones = this.seccionesFachada(v).map(g => {
                     const set = new Set(g.ids);
-                    const hs = (g.hoja.trazos || []).filter(t => t.tipo === 'hueco' && set.has(t.muroId) && t.ancho > 0 && t.alto > 0);
+                    const hs = (g.hoja.trazos || []).filter(t => t.tipo === 'hueco' && !t.amarillo && set.has(t.muroId) && t.ancho > 0 && t.alto > 0);
                     return { nombre: g.nombre, o: g.o, planta: g.hoja.nombre, longitud: g.longitud, bruta: g.longitud * altura, huecos: hs.reduce((a, t) => a + t.ancho * t.alto, 0), nHuecos: hs.length };
                 });
                 return res;
