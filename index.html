@@ -549,6 +549,18 @@ return{createIcons:function(){document.querySelectorAll('i[data-lucide]').forEac
                                     <button type="button" onclick="app.dictarNumero('f_importe', this, 'importe')" class="px-3 bg-slate-50 border border-slate-200 hover:bg-emerald-50 rounded-xl"><i data-lucide="mic" class="w-4 h-4"></i></button>
                                 </div>
                             </div>
+
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1">Cobro</label>
+                                <div class="flex gap-1.5">
+                                    <select id="f_cobro" onchange="app.actualizarCampo('cobro', this.value)" class="w-full p-2.5 border border-slate-200 rounded-xl bg-white">
+                                        <option value="">— Elegir —</option>
+                                        <option value="Cobrado">Cobrado</option>
+                                        <option value="No cobrado">No cobrado</option>
+                                    </select>
+                                    <button type="button" onclick="app.dictarSelect('f_cobro', 'cobro', this)" class="px-3 bg-slate-50 border border-slate-200 hover:bg-emerald-50 rounded-xl"><i data-lucide="mic" class="w-4 h-4"></i></button>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -3787,6 +3799,10 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 if (typeof v.hojaActivaIdx !== 'number' || v.hojaActivaIdx >= v.hojasPlano.length) {
                     v.hojaActivaIdx = 0;
                 }
+                // expedientes antiguos: quita las 4 estancias de ejemplo si siguen sin tocar (sin plano)
+                const ej = { 1: ['Salón - Comedor', 20], 2: ['Cocina', 7], 3: ['Dormitorio 1', 10], 4: ['Baño', 4] };
+                if (Array.isArray(v.estancias) && v.estancias.length && v.estancias.every(x => !x.plano && ej[x.id] && ej[x.id][0] === x.nombre && +x.m2 === ej[x.id][1]))
+                    v.estancias = [];
             }
 
             guardar() {
@@ -3918,12 +3934,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     direccion: '', catastro: '', fecha: hoy,
                     encargo: 'CEE + Cédula + Amianto (Los 3 certificados)', estado: 'Pendiente',
                     cee: { anio: 2000, superficie: 0, altura: 2.50, cerramientos: 'Cámara de aire sin aislar', carpinteria: 'Aluminio sin RPT + Doble vidrio', orientacion: 'Sur', calefaccion: 'Caldera de condensación Gas Natural', refrigeracion: 'Sin refrigeración', acs: 'Caldera mixta de condensación', ventilacion: 'Natural por apertura de ventanas', solarActiva: false, solarTipo: 'Fotovoltaica Monocristalina', solarCantidad: 0, solarPotenciaU: 450, notas: '' },
-                    estancias: [
-                        { id: 1, nombre: 'Salón - Comedor', tipo: 'Estar', m2: 20.00 },
-                        { id: 2, nombre: 'Cocina', tipo: 'Cocina', m2: 7.00 },
-                        { id: 3, nombre: 'Dormitorio 1', tipo: 'Habitación', m2: 10.00 },
-                        { id: 4, nombre: 'Baño', tipo: 'Baño', m2: 4.00 }
-                    ],
+                    estancias: [],   // vacías: solo se rellenan con el plano o a mano
                     amianto: { anio_const: 'Entre 1980 y 2002 (Periodo de transición)', dictamen: 'SIN_AMIANTO', cubierta: false, bajantes: false, depositos: false, falsostechos: false, obs: '' },
                     fotos: [],
                     hojaActivaIdx: 0,
@@ -4196,6 +4207,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 this.fijarSelect('f_encargo', v.encargo);
                 this.fijarSelect('f_estado', v.estado);
                 this.fijarSelect('f_factura', v.factura || '');
+                this.fijarSelect('f_cobro', v.cobro || '');
                 { const fi = document.getElementById('f_importe'); if (fi) fi.value = v.importe != null ? v.importe : ''; }
 
                 document.getElementById('cee_anio').value = v.cee.anio;
@@ -4421,30 +4433,82 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     lbl.textContent = '✔ RC de 20 dígitos lista — Abriendo consulta Catastro...';
                     if (this._ultimaRcAuto !== limpio) {
                         this._ultimaRcAuto = limpio;
-                        this.buscarYDescargarCatastro();
+                        this.buscarYDescargarCatastro(true);
                     }
                 } else {
                     lbl.textContent = `Faltan ${20 - limpio.length} caracteres para completar la RC`;
                 }
             }
 
-            buscarYDescargarCatastro() {
+            // La Sede del Catastro necesita la delegación y el municipio del Catastro (no van dentro de la RC urbana).
+            // Se piden al servicio público del Catastro con la RC y se guardan para no repetir la consulta.
+            async municipioCatastro(ref) {
+                const rc = String(ref || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+                if (rc.length < 14) return null;
+                this._catMun = this._catMun || {};
+                const k = rc.substring(0, 14);
+                if (this._catMun[k]) return this._catMun[k];
+                const v = this.getActual();
+                if (v && v.catastroMun && v.catastroMun.rc === k) return (this._catMun[k] = v.catastroMun);
+                const q = encodeURIComponent(rc);
+                const urls = [
+                    `https://ovc.catastro.meh.es/OVCServWeb/OVCWcfCallejero/COVCCallejero.svc/json/Consulta_DNPRC?RefCat=${q}`,
+                    `https://ovc.catastro.meh.es/ovcservweb/OVCSWLocalizacionRC/OVCCallejero.asmx/Consulta_DNPRC?Provincia=&Municipio=&RefCat=${q}`
+                ];
+                for (const u of urls) {
+                    try {
+                        const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 7000);
+                        const r = await fetch(u, { signal: ctl.signal, cache: 'no-store' });
+                        clearTimeout(t);
+                        if (!r.ok) continue;
+                        const txt = await r.text();
+                        const dato = n => { const m = txt.match(new RegExp('["<]' + n + '"?\\s*[:>]\\s*"?([^"<,}]*)')); return m ? m[1].trim() : ''; };
+                        const del = parseInt(dato('cp'), 10), mun = parseInt(dato('cmc'), 10);
+                        if (del > 0 && mun > 0) {
+                            const res = { rc: k, del, mun, municipio: dato('nm'), provincia: dato('np') };
+                            if (v && String(v.catastro || '').startsWith(k)) { v.catastroMun = res; this.guardar(); }
+                            return (this._catMun[k] = res);
+                        }
+                    } catch (e) { console.warn('catastro', u, e); }
+                }
+                // RC rústica (PPMMM + letra + polígono + parcela): provincia y municipio sí van en la RC
+                if (/^\d{5}[A-Z]\d{8}/.test(rc)) return { rc: k, del: parseInt(rc.substring(0, 2), 10), mun: parseInt(rc.substring(2, 5), 10) };
+                return null;
+            }
+            urlFichaCatastro(ref, m) {
+                return `https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCConDatos.aspx?UrbRus=&RefC=${encodeURIComponent(ref)}&RCCompleta=${encodeURIComponent(ref)}&from=OVCBusqueda&pest=rc&final=&del=${m.del}&mun=${m.mun}`;
+            }
+
+            async buscarYDescargarCatastro(auto) {
                 const v = this.getActual();
                 const ref = document.getElementById('f_catastro').value.trim().toUpperCase();
                 if (!ref || ref.length < 14) {
                     alert('Introduce una Referencia Catastral válida (14 o 20 caracteres).');
                     return;
                 }
-                const del = ref.substring(0, 2);
-                const mun = ref.substring(2, 5);
-                // Enlace oficial directo a la Consulta Descriptiva y Gráfica de la Sede Electrónica del Catastro (donde se descarga el PDF oficial con un clic)
-                const urlOficialPdf = `https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCConDatos.aspx?del=${encodeURIComponent(del)}&mun=${encodeURIComponent(mun)}&RefC=${encodeURIComponent(ref)}`;
-                if (v) {
-                    v.catastroUrlOficial = urlOficialPdf;
-                    this.guardar();
+                const lbl = document.getElementById('estadoCatastroAuto');
+                const k = ref.substring(0, 14);
+                let m = (this._catMun && this._catMun[k]) || (v && v.catastroMun && v.catastroMun.rc === k ? v.catastroMun : null);
+                // la ventana se abre ya (al pulsar), para que el iPad no la bloquee mientras se consulta el municipio
+                let w = null;
+                if (!m && !auto) { try { w = window.open('about:blank', '_blank'); } catch (e) { } }
+                if (!m) {
+                    if (lbl) lbl.textContent = 'Consultando el Catastro…';
+                    m = await this.municipioCatastro(ref);
                 }
-                document.getElementById('estadoCatastroAuto').textContent = '✔ Ficha abierta en el Catastro: descarga el PDF y pulsa «Adjuntar PDF» abajo';
-                window.open(urlOficialPdf, '_blank');
+                let url;
+                if (m) {
+                    url = this.urlFichaCatastro(ref, m);
+                    if (lbl) lbl.textContent = '✔ Ficha abierta en el Catastro' + (m.municipio ? ' (' + m.municipio + ')' : '') + ': descarga el PDF y pulsa «Adjuntar PDF» abajo';
+                } else {
+                    // sin conexión con el servicio del Catastro: buscador de la Sede con la RC copiada
+                    url = 'https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCBusqueda.aspx';
+                    try { await navigator.clipboard.writeText(ref); } catch (e) { }
+                    if (lbl) lbl.textContent = 'No se ha podido localizar el municipio: en el Catastro, pega la RC (ya copiada) en «Referencia catastral»';
+                }
+                if (v) { v.catastroUrlOficial = url; this.guardar(); }
+                if (w && !w.closed) { try { w.location.href = url; return; } catch (e) { } }
+                window.open(url, '_blank');
             }
 
             // === GESTIÓN MULTI-PLANTA (MÚLTIPLES HOJAS DE DIBUJO) ===
@@ -5042,7 +5106,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                             ` : ''}
                         </div>
                     `;
-                }).join('');
+                }).join('') || '<div class="text-[13px] text-slate-500 p-3 border border-dashed border-slate-300 rounded-xl">Sin estancias. Se rellenan solas al aportar el plano, o añádelas a mano.</div>';
                 this.recalcularHabitabilidad();
                 lucide.createIcons();
             }
@@ -6323,7 +6387,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                         ['Dirección', [v.direccion, det].filter(Boolean).join(' — '), 2], ['Municipio', v.municipio], ['Código postal', v.cp],
                         ['Referencia catastral', v.catastro, 1, 'mono'], ['Tipo de inmueble', v.tipoInmueble], ['Motivo', v.motivo], ['Encargo', v.encargo],
                         ['Inmobiliaria', v.inmobiliaria || 'Particular', 1, 'text-indigo-800'], ['Agente / contacto', v.agente, 1, 'text-indigo-800'],
-                        ['Factura a cargo de', v.factura], ['Importe', isFinite(imp) ? imp.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €' : '', 1, 'mono'], ['Estado', v.estado]
+                        ['Factura a cargo de', v.factura], ['Importe', isFinite(imp) ? imp.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €' : '', 1, 'mono'], ['Estado', v.estado],
+                        ['Cobro', v.cobro, 1, v.cobro === 'Cobrado' ? 'text-emerald-700' : v.cobro === 'No cobrado' ? 'text-rose-700' : '']
                     ];
                     const g = document.getElementById('rep_general');
                     if (g) g.innerHTML = filas.map(([k, val, span, cls]) => `<div${span === 2 ? ' class="col-span-2"' : ''}><span class="text-slate-500 block">${k}:</span><strong class="${cls || 'text-slate-800'}">${esc(val) || '-'}</strong></div>`).join('');
@@ -6615,7 +6680,8 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                     return this.nombreSeguro(calle ? `${v.id}_${calle}` : String(v.id), 60);
                 })();
                 const ref = (v.catastro || '').trim().toUpperCase();
-                const urlCatastro = ref.length >= 14 ? `https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCConDatos.aspx?del=${ref.substring(0,2)}&mun=${ref.substring(2,5)}&RefC=${ref}` : '';
+                const munCat = ref.length >= 14 ? await this.municipioCatastro(ref) : null;
+                const urlCatastro = munCat ? this.urlFichaCatastro(ref, munCat) : '';
 
                 const resumenTexto = `EXPEDIENTE TÉCNICO: ${v.id}
 Fecha: ${v.fecha}
@@ -6916,7 +6982,8 @@ Observaciones: ${v.amianto.obs}
                     ['Dirección', [v.direccion, det].filter(Boolean).join(' — '), 2], ['Municipio', v.municipio], ['Código postal', v.cp],
                     ['Referencia catastral', v.catastro], ['Tipo de inmueble', v.tipoInmueble], ['Motivo', v.motivo], ['Encargo', v.encargo],
                     ['Inmobiliaria', v.inmobiliaria || 'Particular'], ['Agente / contacto', v.agente],
-                    ['Factura a cargo de', v.factura], ['Importe', isFinite(imp) ? imp.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €' : ''], ['Estado', v.estado]
+                    ['Factura a cargo de', v.factura], ['Importe', isFinite(imp) ? imp.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €' : ''], ['Estado', v.estado],
+                    ['Cobro', v.cobro]
                 ]);
                 // 1. superficies
                 titulo('1. Superficies y Habitabilidad (Decreto 141/2012)');
@@ -7067,7 +7134,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v61</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v62</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
