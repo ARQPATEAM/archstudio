@@ -481,7 +481,7 @@ return{createIcons:function(){document.querySelectorAll('i[data-lucide]').forEac
                                         <i data-lucide="file-search" class="w-4 h-4"></i> Obtener Ficha PDF
                                     </button>
                                 </div>
-                                <p class="text-[11px] text-emerald-800/90">Al introducir los 20 dígitos (o pulsar <strong>Obtener Ficha PDF</strong>), la App consulta directamente la Sede Electrónica del Catastro por su enlace oficial de Consulta Descriptiva y Gráfica para que guardes el PDF directo en tu carpeta de expediente.</p>
+                                <p class="text-[11px] text-emerald-800/90">Al pulsar <strong>Obtener Ficha PDF</strong>, la App copia la referencia catastral y abre el buscador del Catastro: pégala, descarga la ficha en PDF y, al volver a la App, pulsa <strong>Guardar ficha en el expediente</strong> para que entre en su carpeta.</p>
                                 <div id="bloqueFichaPdf" class="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-200/70">
                                     <span id="estadoFichaPdf" class="flex-grow text-[13px] font-semibold text-emerald-900">Ficha PDF: sin adjuntar</span>
                                     <label class="px-4 bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-800 font-bold rounded-xl flex items-center gap-1.5 cursor-pointer text-sm">
@@ -4479,36 +4479,55 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 return `https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCConDatos.aspx?UrbRus=&RefC=${encodeURIComponent(ref)}&RCCompleta=${encodeURIComponent(ref)}&from=OVCBusqueda&pest=rc&final=&del=${m.del}&mun=${m.mun}`;
             }
 
-            async buscarYDescargarCatastro(auto) {
+            // Copia un texto al portapapeles (también en Safari del iPad, que a veces no deja usar navigator.clipboard)
+            copiarTexto(t) {
+                let ok = false;
+                try { const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+                    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, t.length); ok = document.execCommand('copy'); ta.remove(); } catch (e) { }
+                try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).catch(() => { }); ok = true; } catch (e) { }
+                return ok;
+            }
+
+            // «Obtener Ficha PDF»: copia la RC, abre el buscador del Catastro y, al volver a la App, ofrece guardar el PDF descargado en el expediente
+            buscarYDescargarCatastro(auto) {
                 const v = this.getActual();
-                const ref = document.getElementById('f_catastro').value.trim().toUpperCase();
+                const ref = document.getElementById('f_catastro').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
                 if (!ref || ref.length < 14) {
-                    alert('Introduce una Referencia Catastral válida (14 o 20 caracteres).');
+                    if (!auto) alert('Introduce una Referencia Catastral válida (14 o 20 caracteres).');
                     return;
                 }
                 const lbl = document.getElementById('estadoCatastroAuto');
-                const k = ref.substring(0, 14);
-                let m = (this._catMun && this._catMun[k]) || (v && v.catastroMun && v.catastroMun.rc === k ? v.catastroMun : null);
-                // la ventana se abre ya (al pulsar), para que el iPad no la bloquee mientras se consulta el municipio
-                let w = null;
-                if (!m && !auto) { try { w = window.open('about:blank', '_blank'); } catch (e) { } }
-                if (!m) {
-                    if (lbl) lbl.textContent = 'Consultando el Catastro…';
-                    m = await this.municipioCatastro(ref);
-                }
-                let url;
-                if (m) {
-                    url = this.urlFichaCatastro(ref, m);
-                    if (lbl) lbl.textContent = '✔ Ficha abierta en el Catastro' + (m.municipio ? ' (' + m.municipio + ')' : '') + ': descarga el PDF y pulsa «Adjuntar PDF» abajo';
-                } else {
-                    // sin conexión con el servicio del Catastro: buscador de la Sede con la RC copiada
-                    url = 'https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCBusqueda.aspx';
-                    try { await navigator.clipboard.writeText(ref); } catch (e) { }
-                    if (lbl) lbl.textContent = 'No se ha podido localizar el municipio: en el Catastro, pega la RC (ya copiada) en «Referencia catastral»';
-                }
+                if (auto) { if (lbl) lbl.textContent = '✔ RC completa: pulsa «Obtener Ficha PDF» para copiarla y abrir el Catastro'; return; }
+                const copiada = this.copiarTexto(ref);
+                const url = 'https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCBusqueda.aspx';
                 if (v) { v.catastroUrlOficial = url; this.guardar(); }
-                if (w && !w.closed) { try { w.location.href = url; return; } catch (e) { } }
+                if (lbl) lbl.textContent = copiada ? '✔ RC copiada: en el Catastro, mantén pulsado el campo «Referencia catastral» y elige Pegar' : 'Copia la RC y pégala en el Catastro';
+                this._esperaFicha = v ? v.id : null;
+                if (!this._escuchaFicha) {
+                    this._escuchaFicha = true;
+                    const volver = () => { if (document.visibilityState === 'visible' && this._esperaFicha) setTimeout(() => this.ofrecerFichaDescargada(), 400); };
+                    document.addEventListener('visibilitychange', volver);
+                    window.addEventListener('focus', volver);
+                }
                 window.open(url, '_blank');
+            }
+            // Al volver del Catastro: un toque para elegir el PDF descargado y guardarlo en el expediente
+            async ofrecerFichaDescargada() {
+                const id = this._esperaFicha;
+                if (!id || document.getElementById('avisoFicha')) return;
+                if (this.idActivo !== id) { this._esperaFicha = null; return; }
+                if (await this.archivoGet(this.claveFicha(id)).catch(() => null)) { this._esperaFicha = null; return; }
+                const d = document.createElement('div');
+                d.id = 'avisoFicha';
+                d.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+                d.innerHTML = `<div class="bg-white rounded-[20px] shadow-2xl p-5 max-w-md w-full space-y-3">
+                    <div class="font-bold text-slate-900 text-lg">¿Has descargado la ficha del Catastro?</div>
+                    <div class="text-sm text-slate-600">Pulsa el botón y elige el PDF (en Descargas o Recientes). Se guarda en el expediente <strong>${id}</strong> y entra en su carpeta al guardarla.</div>
+                    <label class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer" style="padding:14px 12px;font-size:16px">Guardar ficha en el expediente
+                        <input type="file" accept="application/pdf,.pdf" class="hidden" onchange="document.getElementById('avisoFicha').remove(); app._esperaFicha = null; app.adjuntarFichaCatastro(event)"></label>
+                    <button type="button" class="w-full py-2.5 bg-slate-100 text-slate-700 font-semibold rounded-xl" onclick="document.getElementById('avisoFicha').remove()">Todavía no</button>
+                </div>`;
+                document.body.appendChild(d);
             }
 
             // === GESTIÓN MULTI-PLANTA (MÚLTIPLES HOJAS DE DIBUJO) ===
@@ -7134,7 +7153,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v62</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v63</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
