@@ -6509,6 +6509,27 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 return `${parseInt(p[2], 10)} de ${meses[parseInt(p[1], 10) - 1] || p[1]} de ${p[0]}`;
             }
 
+            // Dirección completa para el certificado de amianto, en mayúsculas:
+            // CALLE, Nº, ESC. (si tiene), PISO PUERTA - POBLACIÓN CP
+            direccionCompletaEs(v) {
+                const up = x => String(x || '').trim().toUpperCase().replace(/\s+/g, ' ');
+                const a = this.partirAdreca(v);
+                const muni = up(CEX.municipioDe(v)), cp = up(CEX.cpDe(v));
+                let s = up(v.direccion).replace(/\b\d{5}\b/g, ' ');
+                if (muni) s = s.replace(new RegExp('[,\\s\\-–]+' + muni.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b.*$'), '');
+                s = s.replace(/[,\s\-–]+$/, '').trim();
+                // la calle tal como se escribió (con su tipo de vía), hasta el número
+                const mNum = s.match(/^(.*?)[,\s]+(?:N[ºO°.]?\s*|NÚM\.?\s*|NUM\.?\s*|NÚMERO\s*|NUMERO\s*)?\d+[A-Z]?(?:-\d+)?\b/);
+                const calle = (mNum ? mNum[1] : s).replace(/[,\s]+$/, '').trim();
+                const num = up(v.dirNum || a.num), bloc = up(v.dirBloc || a.bloc), esc = up(v.dirEsc || a.esc);
+                const pisRaw = up(v.dirPis || a.pis), portaRaw = up(v.dirPorta || a.porta);
+                const pis = pisRaw.replace(/^(\d+)\s*[ºª°]?\s*(?:ER|R|N|T|È|O|A)?\.?$/, '$1º');
+                const porta = portaRaw.replace(/^(\d+)\s*[ºª°]?\s*A?\.?$/, '$1ª');
+                const partes = [calle, num && 'Nº ' + num, bloc && 'BLOQUE ' + bloc, esc && 'ESC. ' + esc, [pis, porta].filter(Boolean).join(' ')].filter(Boolean);
+                const lugar = [muni, cp].filter(Boolean).join(' ');
+                return [partes.join(', '), lugar].filter(Boolean).join(' - ');
+            }
+
             rellenarXmlPlantillaOriginal(xml, v, fechaLarga) {
                 const rellenarCeldaSiguiente = (xmlStr, etiquetaRegex, nuevoValor) => {
                     if (!nuevoValor) return xmlStr;
@@ -6529,7 +6550,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 xml = rellenarCeldaSiguiente(xml, 'En calidad de:', v.calidad || 'Propietario/a');
                 xml = rellenarCeldaSiguiente(xml, 'Motivo:', v.motivo || 'Compraventa del inmueble');
                 if (v.tipoInmueble) xml = rellenarCeldaSiguiente(xml, 'Tipo de Inmueble:', v.tipoInmueble);
-                xml = rellenarCeldaSiguiente(xml, 'Direcci[oó]n:', v.direccion);
+                xml = rellenarCeldaSiguiente(xml, 'Direcci[oó]n:', this.direccionCompletaEs(v));
                 xml = rellenarCeldaSiguiente(xml, 'Referencia Catastral:', v.catastro);
                 xml = rellenarCeldaSiguiente(xml, 'A[ñn]o de construcci[oó]n:', String(v.cee.anio || ''));
                 xml = xml.replace(/\[Creixell,\s*a\s*[^\]]+\]/gi, `Creixell, a ${this.escaparXml(fechaLarga)}`);
@@ -6580,7 +6601,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 celdaTras(/^Motivo:$/i, /alquil|arrend/i.test(v.motivo || '') ? 'Alquiler del inmueble' : 'Compraventa del inmueble');
                 const ti = v.tipoInmueble || '';
                 celdaTras(/^Tipo de Inmueble:$/i, /UNIFAMILIAR/i.test(ti) ? 'VIVIENDA INDIVIDUAL' : /LOCAL/i.test(ti) ? ti : 'VIVIENDA INDIVIDUAL EN BLOQUE DE VIVIENDAS');
-                celdaTras(/^Direcci[oó]n:$/i, [v.direccion, v.poblacion].filter(Boolean).join(', '));
+                celdaTras(/^Direcci[oó]n:$/i, this.direccionCompletaEs(v));
                 celdaTras(/^Referencia Catastral:$/i, v.catastro);
                 celdaTras(/^A[ñn]o de construcci[oó]n:$/i, String((v.cee && v.cee.anio) || ''));
                 // [Creixell, a 1 de Noviembre de 2026] -> Creixell, a <fecha>
@@ -6663,7 +6684,7 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
     ${p('1. Datos propietario', { bold: true, size: 21, before: 120 })}
     ${tabla2Col([['Nombre y Apellidos / Razón social:', v.cliente || ''], ['NIF:', v.nif || ''], ['En calidad de:', v.calidad || 'Propietario/a'], ['Motivo:', v.motivo || 'Compraventa del inmueble']])}
     ${p('2. Identificación del Inmueble certificado', { bold: true, size: 21, before: 120 })}
-    ${tabla2Col([['Tipo de Inmueble:', v.tipoInmueble || 'VIVIENDA INDIVIDUAL EN BLOQUE DE VIVIENDAS'], ['Dirección:', v.direccion || ''], ['Referencia Catastral:', v.catastro || ''], ['Año de construcción:', String(v.cee.anio || '')]])}
+    ${tabla2Col([['Tipo de Inmueble:', v.tipoInmueble || 'VIVIENDA INDIVIDUAL EN BLOQUE DE VIVIENDAS'], ['Dirección:', this.direccionCompletaEs(v)], ['Referencia Catastral:', v.catastro || ''], ['Año de construcción:', String(v.cee.anio || '')]])}
     ${p('3. Técnico/a que emite el certificado', { bold: true, size: 21, before: 120 })}
     ${tabla2Col([['Nombre y Apellidos:', 'David Pacheco Amador ( Arquitecto )'], ['Colegio Profesional:', 'COAC  /  Colegiado 54883-9'], ['NIF:', '47.763.500-K'], ['Dirección, teléfono y email:', 'Passatge Tarragones Nº3, Creixell – 43839 | 645235281 – tramites.cee@gmail.com']])}
     ${p('5. Certificación', { bold: true, size: 21, before: 120 })}
@@ -7153,7 +7174,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v63</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v64</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
