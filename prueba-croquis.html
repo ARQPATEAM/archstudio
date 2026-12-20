@@ -164,6 +164,28 @@ function insertarNodo(l, p) {
   l.nodos.splice(i, 0, id); l.cotas.splice(i - 1, 1, '', '');
   return id;
 }
+function insertarNodoId(l, id) {
+  if (l.nodos.includes(id)) return;
+  const [a, b] = extremos(l), u = norm(sub(b, a)), s = dot(sub(N(id), a), u);
+  let i = 1; while (i < l.nodos.length - 1 && dot(sub(N(l.nodos[i]), a), u) < s) i++;
+  l.nodos.splice(i, 0, id); l.cotas.splice(i - 1, 1, '', '');
+}
+// si una pared nueva cruza otra sin tocar un nodo, se crea el nodo del cruce en las dos
+function cortarCruces(l) {
+  const tol = 3;
+  S.lineas.forEach(o => {
+    if (o === l) return;
+    const [a, b] = extremos(l), [c, d] = extremos(o), r = sub(b, a), w = sub(d, c), den = r.x * w.y - r.y * w.x;
+    if (Math.abs(den) < 1e-9) return;
+    const ac = sub(c, a), t = (ac.x * w.y - ac.y * w.x) / den, v = (ac.x * r.y - ac.y * r.x) / den;
+    const Lr = len(r), Lw = len(w);
+    if (t * Lr < tol || (1 - t) * Lr < tol || v * Lw < tol || (1 - v) * Lw < tol) return;
+    const X = add(a, mul(r, t));
+    if (l.nodos.some(id => len(sub(N(id), X)) < tol) || o.nodos.some(id => len(sub(N(id), X)) < tol)) return;
+    const id = nid('n'); S.nodos[id] = X;
+    insertarNodoId(o, id); insertarNodoId(l, id);
+  });
+}
 function dirAjustada(d) {
   const deg = Math.atan2(d.y, d.x) * 180 / Math.PI;
   const r90 = Math.round(deg / 90) * 90;
@@ -220,6 +242,7 @@ function crearParedes(pts, tipo) {
     const l = { id: nid('L'), tipo, nodos: [cur, nb], cotas: [''], cota: '', u, dir };
     S.lineas.push(l); nuevas.push(l); cur = nb;
   }
+  nuevas.forEach(l => cortarCruces(l));
   recalc(); return true;
 }
 
@@ -462,6 +485,7 @@ function resolver() {
   filas.forEach(f => { if (!f.tag) return; const v = f.c.reduce((s, [i, vi]) => s + vi * X[i], 0); f.tag.calc = v; f.tag.res = v - f.r; if (Math.abs(f.tag.res) > 3) malas.push(f.tag); });
   return { P, kk, kx, ky, malas };
 }
+const SIGNO_INT = 1; // con la regla de giro de caras(), los recintos interiores salen con este signo
 function caras(P) {
   const adj = {};
   const addE = (a, b) => { if (a === b) return; (adj[a] = adj[a] || new Set()).add(b); (adj[b] = adj[b] || new Set()).add(a); };
@@ -481,14 +505,13 @@ function caras(P) {
 function calcularR() {
   const { P, kk, kx, ky, malas } = resolver();
   const fs = caras(P);
-  let maxA = 0, sOut = 1; fs.forEach(f => { if (Math.abs(f.area) > maxA) { maxA = Math.abs(f.area); sOut = Math.sign(f.area); } });
-  const recintos = fs.filter(f => Math.sign(f.area) === -sOut && Math.abs(f.area) > 5000);
+  const recintos = fs.filter(f => Math.sign(f.area) === SIGNO_INT && Math.abs(f.area) > 5000);
   // estancias -> recinto más pequeño que las contiene
   const asign = new Map();
   S.estancias.forEach(e => {
     let best = null;
-    fs.forEach(f => { const poly = f.nodos.map(id => S.nodos[id]); if (dentro(e, poly) && Math.abs(f.area) > 5000 && (!best || Math.abs(f.area) < Math.abs(best.area))) best = f; });
-    if (best && best !== fs.find(f => Math.abs(f.area) === maxA && Math.sign(f.area) === sOut)) asign.set(e.id, best);
+    recintos.forEach(f => { const poly = f.nodos.map(id => S.nodos[id]); if (dentro(e, poly) && (!best || Math.abs(f.area) < Math.abs(best.area))) best = f; });
+    if (best) asign.set(e.id, best);
   });
   const usados = new Set([...asign.values()]);
   const sinNombre = recintos.filter(f => !usados.has(f));
@@ -596,6 +619,7 @@ function dibujar() {
   ctx.stroke();
   ctx.save(); ctx.translate(view.ox, view.oy); ctx.scale(view.z, view.z);
   const malasL = new Set((R ? R.malas : []).map(m => m.l));
+  if (R) R.sinNombre.forEach(f => { ctx.fillStyle = 'rgba(251,146,60,.13)'; ctx.beginPath(); f.nodos.forEach((id, i) => { const q = S.nodos[id]; i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fill(); });
   // paredes
   ['interior', 'medianera', 'fachada'].forEach(tp => S.lineas.filter(l => l.tipo === tp).forEach(l => {
     const [a, b] = extremos(l);
@@ -772,7 +796,7 @@ function panel() {
     h += chk(conCota === ext.length, `${conCota} de ${ext.length} paredes exteriores con medida`);
     h += chk(!R.malas.length, R.malas.length ? `Las cotas no cuadran entre sí (≈${Math.round(descuadre)} cm). Revisa las casillas en naranja` : 'Las cotas cuadran entre sí');
     if (ventanas.length) h += chk(!vMal, vMal ? `${vMal} ventana(s) sin ancho × alto` : `${ventanas.length} ventanas con ancho × alto`);
-    h += chk(!R.sinNombre.length && S.estancias.length, R.sinNombre.length ? `${R.sinNombre.length} recinto(s) sin nombre de estancia` : `${S.estancias.length} estancias con nombre`);
+    h += chk(!R.sinNombre.length && S.estancias.length, R.sinNombre.length ? `${R.sinNombre.length} recinto(s) sin nombre de estancia (en naranja en el croquis)` : `${S.estancias.length} estancias con nombre`);
   }
   const todas = resumenTodas(), varias = todas.length > 1;
   if (todas.some(p => p.est.length)) {
