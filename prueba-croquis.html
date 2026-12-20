@@ -432,22 +432,31 @@ function resolver() {
   S.lineas.forEach(l => { const ct = parseCota(l.cota), Ld = len(sub(...extremos(l).reverse())); if (ct && Ld > 5 && l.dir === 'orto') ejes[Math.abs(l.u.x) > 0.5 ? 'x' : 'y'].push(ct / Ld); });
   const med = a => a.length ? a.sort((p, q) => p - q)[Math.floor(a.length / 2)] : kk;
   const kx = med(ejes.x), ky = med(ejes.y);
-  const filas = [];
   const dif = (a, b, v) => [[2 * b, v.x], [2 * b + 1, v.y], [2 * a, -v.x], [2 * a + 1, -v.y]];
-  S.lineas.forEach(l => {
-    const u = l.u, nr = perp(u), wp = l.dir === 'libre' ? 1 : 100;
-    for (let i = 0; i < l.nodos.length - 1; i++) {
-      const a = idx[l.nodos[i]], b = idx[l.nodos[i + 1]];
-      filas.push({ c: dif(a, b, nr), r: 0, w: wp });
-      const c = parseCota(l.cotas[i]); if (c) filas.push({ c: dif(a, b, u), r: c, w: 10, tag: { l: l.id, i } });
-    }
-    const ct = parseCota(l.cota);
-    if (ct) filas.push({ c: dif(idx[l.nodos[0]], idx[l.nodos[l.nodos.length - 1]], u), r: ct, w: 10, tag: { l: l.id, i: -1 } });
-  });
-  ids.forEach((id, i) => { const p = S.nodos[id]; filas.push({ c: [[2 * i, 1]], r: p.x * kk, w: 0.001 }); filas.push({ c: [[2 * i + 1, 1]], r: p.y * kk, w: 0.001 }); });
-  const n = ids.length * 2, A = Array.from({ length: n }, () => new Float64Array(n)), B = new Float64Array(n);
-  filas.forEach(({ c, r, w }) => c.forEach(([i, vi]) => { B[i] += w * vi * r; c.forEach(([j, vj]) => { A[i][j] += w * vi * vj; }); }));
-  const X = n ? gauss(A, B) : [];
+  const dirs = {}; S.lineas.forEach(l => dirs[l.id] = l.u);
+  const n = ids.length * 2;
+  let X = [], filas = [];
+  // las paredes oblicuas toman su ángulo de las cotas: se recalcula la dirección en cada vuelta
+  for (let it = 0; it < 6; it++) {
+    filas = [];
+    S.lineas.forEach(l => {
+      const u = dirs[l.id], nr = perp(u), wp = l.dir === 'orto' ? 100 : 0.3;
+      for (let i = 0; i < l.nodos.length - 1; i++) {
+        const a = idx[l.nodos[i]], b = idx[l.nodos[i + 1]];
+        filas.push({ c: dif(a, b, nr), r: 0, w: wp });
+        const c = parseCota(l.cotas[i]); if (c) filas.push({ c: dif(a, b, u), r: c, w: 10, tag: { l: l.id, i } });
+      }
+      const ct = parseCota(l.cota);
+      if (ct) filas.push({ c: dif(idx[l.nodos[0]], idx[l.nodos[l.nodos.length - 1]], u), r: ct, w: 10, tag: { l: l.id, i: -1 } });
+    });
+    ids.forEach((id, i) => { const p = S.nodos[id]; filas.push({ c: [[2 * i, 1]], r: p.x * kk, w: 0.001 }); filas.push({ c: [[2 * i + 1, 1]], r: p.y * kk, w: 0.001 }); });
+    const A = Array.from({ length: n }, () => new Float64Array(n)), B = new Float64Array(n);
+    filas.forEach(({ c, r, w }) => c.forEach(([i, vi]) => { B[i] += w * vi * r; c.forEach(([j, vj]) => { A[i][j] += w * vi * vj; }); }));
+    X = n ? gauss(A, B) : [];
+    let cambia = false;
+    S.lineas.forEach(l => { if (l.dir === 'orto') return; const a = idx[l.nodos[0]], b = idx[l.nodos[l.nodos.length - 1]]; const v = norm({ x: X[2 * b] - X[2 * a], y: X[2 * b + 1] - X[2 * a + 1] }); if (dot(v, dirs[l.id]) < 0.999999) cambia = true; dirs[l.id] = v; });
+    if (!cambia) break;
+  }
   const P = {}; ids.forEach((id, i) => P[id] = { x: X[2 * i], y: X[2 * i + 1] });
   const malas = [];
   filas.forEach(f => { if (!f.tag) return; const v = f.c.reduce((s, [i, vi]) => s + vi * X[i], 0); f.tag.calc = v; f.tag.res = v - f.r; if (Math.abs(f.tag.res) > 3) malas.push(f.tag); });
@@ -890,7 +899,7 @@ function ponerModo(m) {
 document.querySelectorAll('#barra [data-modo]').forEach(b => b.addEventListener('click', () => ponerModo(b.dataset.modo)));
 $('#sub').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.f) { finaSel = b.dataset.f; ponerModo('fina'); } else { bloqueSel = b.dataset.b; ponerModo('bloque'); } });
 $('#bDeshacer').addEventListener('click', deshacer);
-function alternarVista() { vista = vista === 'dibujo' ? 'escala' : 'dibujo'; $('#sub').classList.toggle('ver', vista === 'dibujo' && ['bloque', 'fina', 'puerta', 'borrar'].includes(modo)); $('#bEscala').classList.toggle('on', vista === 'escala'); $('#bEscala').textContent = vista === 'escala' ? 'Croquis' : 'Ver a escala'; dibujar(); }
+function alternarVista() { vista = vista === 'dibujo' ? 'escala' : 'dibujo'; $('#ayuda').style.display = vista === 'escala' ? 'none' : ''; $('#sub').classList.toggle('ver', vista === 'dibujo' && ['bloque', 'fina', 'puerta', 'borrar'].includes(modo)); $('#bEscala').classList.toggle('on', vista === 'escala'); $('#bEscala').textContent = vista === 'escala' ? 'Croquis' : 'Ver a escala'; dibujar(); }
 $('#bEscala').addEventListener('click', alternarVista);
 $('#bComprobar').addEventListener('click', () => { recalc(); const p = $('#panel'); p.scrollTop = 0; p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash'); });
 window.addEventListener('resize', () => { tam(); dibujar(); });
