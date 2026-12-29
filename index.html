@@ -5442,6 +5442,10 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 return { d: Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)), t };
             }
             estiloMuro(clase) {
+                if (this._enResumen) {
+                    if (clase === 'fachada' || !clase) return { color: '#dc2626', grosor: 7, nombre: 'Fachada' };
+                    if (clase === 'medianera') return { color: '#0f172a', grosor: 7, nombre: 'Medianera' };
+                }
                 if (clase === 'nohabitable') return { color: '#7c3aed', grosor: 6, nombre: 'Con zona no habitable' };
                 if (clase === 'medianera') return { color: '#c2410c', grosor: 7, nombre: 'Medianera' };
                 if (clase === 'interior') return { color: '#94a3b8', grosor: 3.5, nombre: 'Interior' };
@@ -6553,15 +6557,15 @@ const PLANO_DXF_TPL = "H4sIAN8WG2sC/+y9W5PcRpIu+M5fwYd9OGfXCIv75RGJRJI1U6yqqSpSU
                 // al ampliar, las líneas y los textos no engordan en proporción
                 const proto = Object.getPrototypeOf(ctx);
                 const dLW = Object.getOwnPropertyDescriptor(proto, 'lineWidth'), dF = Object.getOwnPropertyDescriptor(proto, 'font');
-                const mL = Math.min(1, 1.6 / s), mF = Math.min(1, 2.1 / s);   // grosor y letra finales ≈ 1,6× y 2,1× los de pantalla
+                const mL = Math.min(1, 1.6 / s), mF = Math.min(0.62, 1.05 / s);   // grosor y letra finales ≈ 1,6× y 2,1× los de pantalla
                 Object.defineProperty(ctx, 'lineWidth', { configurable: true, get() { return dLW.get.call(ctx); }, set(val) { dLW.set.call(ctx, val * mL); } });
                 Object.defineProperty(ctx, 'font', { configurable: true, get() { return dF.get.call(ctx); }, set(val) { dF.set.call(ctx, String(val).replace(/([\d.]+)px/, (m, n) => (parseFloat(n) * mF) + 'px')); } });
-                const antes = this.verInterp; this.verInterp = false; this._sinNorte = true;
+                const antes = this.verInterp; this.verInterp = false; this._sinNorte = true; this._enResumen = true;
                 try {
                     ctx.save(); ctx.translate(ox - (x0 - pad) * s, oy - (y0 - pad) * s); ctx.scale(s, s);
                     this.dibujarTrazosEnContexto(ctx, hoja.trazos, hoja, x1 + pad);
                     ctx.restore();
-                } finally { this.verInterp = antes; this._sinNorte = false; delete ctx.lineWidth; delete ctx.font; }
+                } finally { this.verInterp = antes; this._sinNorte = false; this._enResumen = false; delete ctx.lineWidth; delete ctx.font; }
                 // norte en la esquina inferior derecha
                 const r = 7 * PX, cx = W - M - r - 4, cy = H - M - r - 4, a = (hoja.norte || 0) * Math.PI / 180;
                 ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
@@ -7365,7 +7369,7 @@ Observaciones: ${v.amianto.obs}
             </div>
         </div>
     </div>
-    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v73</div>
+    <div id="verApp" style="position:fixed;left:6px;bottom:4px;font:10px sans-serif;color:#94a3b8;z-index:5;pointer-events:none">v74</div>
     <script>
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
             window.addEventListener('load', () => {
