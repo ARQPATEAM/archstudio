@@ -1267,6 +1267,21 @@ const CEX_MUESTRAS = {"fachada": ["MUR_S1", {"$s": "Fachada"}, "6.75", {"$f": 0.
                     inst[0].push(m);
                     rell.push('ACS con termo eléctrico');
                 }
+                // caldera solo para ACS o solo para calefacción (la otra parte va con splits, termo, radiadores…)
+                const calderaSola = (tipo, combustible, uso) => {
+                    if (!combustible) { rell.push(`FALTA la caldera de ${uso}: escribe su combustible (gas natural, gasóleo, propano) o ponla a mano en CE3X`); return false; }
+                    const m = this.clon(CEX_MUESTRAS.mixto2), k = tipo === 'ACS' ? 0 : 1, solo = (x) => [0, 1, 2].map(i => i === k ? x : { $s: '' });
+                    m[0] = 'CALDERA'; m[1] = { $s: tipo }; m[2] = solo(m[2][k]); m[4] = combustible;
+                    m[5] = [0, 1, 2].map(i => i === k ? [S, '100'] : [{ $s: '' }, { $s: '' }]);
+                    m[9] = solo(m[9][k]);
+                    if (k === 1) m.splice(8, 1);   // la calefacción no lleva el campo de acumulación
+                    inst[k].push(m);
+                    rell.push(`Caldera de ${uso} (${combustible})`);
+                    return true;
+                };
+                const acsPuesta = inst[0].length || inst[4].length;
+                if (!acsPuesta && esCaldera(acs)) calderaSola('ACS', comb(acs), 'ACS');
+                if (!calCubierta && esCaldera(cal) && !esBomba(cal)) calCubierta = calderaSola('calefaccion', comb(cal), 'calefacción');
                 const splitCal = esBomba(cal), splitRef = esBomba(ref);
                 if (splitCal || splitRef) {
                     const m = this.clon(CEX_MUESTRAS.split);
